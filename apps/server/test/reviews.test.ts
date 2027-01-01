@@ -266,7 +266,7 @@ test("a plan's status follows its own reviews", async () => {
 interface Changes {
   item: { changed: boolean; fields: { field: string; before: unknown; after: unknown }[] | null; content: { op: string; text: string }[] | null };
   dependencies: { object: { id: string; title: string } }[];
-  baseline: { slot: string; state: string; object: { id: string; title: string } }[] | null;
+  baseline: { slot: string | null; state: string; object: { id: string; title: string } }[] | null;
 }
 const changesOf = async (review: string, user = OWNER) => (await call(user, 'GET', `/reviews/${review}/changes`)).body as Changes;
 const rename = async (id: string, title: string, by = OWNER) => {
@@ -314,6 +314,21 @@ test("approving the plan records a baseline, and later changes show against it",
   const again = (await submit(plan, plan)).body as Review;
   await decide(again.id, 'approve');
   expect(states(await changesOf(again.id))).toEqual(['Clear the far bank:unchanged', 'Seize the bridge intact:unchanged', 'Hidden task, revised:not_in_baseline']);
+});
+
+test('the baseline includes items in the plan that fill no slot', async () => {
+  const plan = await staffedPlan();
+  const notes = (await call(OWNER, 'POST', `/plans/${plan}/items/new`, { type: 'task', title: 'Notes', marking: U })).body;
+  const review = (await submit(plan, plan)).body as Review;
+  await decide(review.id, 'approve');
+  const states = async () => (await changesOf(review.id)).baseline!.map((b) => [b.slot, b.object.title, b.state]);
+  expect(await states()).toEqual([[null, 'Notes', 'unchanged']]);
+  // Submitting an item that fills no slot works like any other.
+  expect((await submit(plan, notes.object.id)).status).toBe(201);
+  // Moving it into a slot changes the plan: it leaves its old place and arrives in the new one.
+  expect((await call(OWNER, 'POST', `/plans/${plan}/items`, { slot: 'tasks', objectId: notes.object.id })).status).toBe(201);
+  expect(await states()).toEqual([[null, 'Notes', 'removed'], ['tasks', 'Notes', 'added']]);
+  expect((await reviewsOf(plan)).find((r) => r.id === review.id)).toMatchObject({ changed: true });
 });
 
 test("an approval is flagged when what it depends on changes, and each person hears about a change they can see", async () => {

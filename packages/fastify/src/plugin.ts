@@ -279,18 +279,22 @@ export const militaryApi: FastifyPluginAsync<MilitaryApiOptions> = async (app, o
 
       handle(api, routes.plans, (request) => plans.listPlans(db, actorOf(request), request.query.workspaceId));
       handle(api, routes.plan, (request) => plans.getPlan(db, actorOf(request), live, request.params.id));
-      handle(api, routes.addToSlot, async (request) => {
-        const added = await plans.addToSlot(db, actorOf(request), request.params.id, request.body);
+      handle(api, routes.addToPlan, async (request) => {
+        const added = await plans.addToPlan(db, actorOf(request), request.params.id, request.body);
         live.changed([request.params.id, added.object.id], actorOf(request).id);
         return added;
       });
-      handle(api, routes.createInSlot, async (request) => {
-        const added = await plans.createInSlot(db, actorOf(request), live, request.params.id, request.body);
+      handle(api, routes.createInPlan, async (request) => {
+        const added = await plans.createInPlan(db, actorOf(request), live, request.params.id, request.body);
         live.changed([request.params.id, added.object.id], actorOf(request).id);
         return added;
       });
       handle(api, routes.removeFromSlot, async (request) => {
         live.changed(await plans.removeFromSlot(db, actorOf(request), request.params.id, request.params.relationshipId), actorOf(request).id);
+        return ok;
+      });
+      handle(api, routes.removeFromPlan, async (request) => {
+        live.changed(await plans.removeFromPlan(db, actorOf(request), request.params.id, request.params.objectId), actorOf(request).id);
         return ok;
       });
       handle(api, routes.runAction, async (request) => {

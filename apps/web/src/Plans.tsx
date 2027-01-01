@@ -15,8 +15,8 @@ import {
   type Me, type PlanPerson, type PlanObject, type PlanOutput, type PlanView, type Review, type Workspace,
   call, routes, useLoad,
 } from './api.ts';
-import { Fields, Mark, MarkingInput, useLive, useVocabulary } from '@military/react';
-import { Detail, issueMap } from './Detail.tsx';
+import { Fields, Mark, MarkingInput, UnitSymbol, useLive, useVocabulary } from '@military/react';
+import { CreateObject, Detail, issueMap } from './Detail.tsx';
 import { ApprovalBadge, BaselineLine, PeoplePanel, ReviewPanel, approvalOf, rolesOf } from './Review.tsx';
 import type { Route } from './route.ts';
 
@@ -42,10 +42,15 @@ function currentStep<S extends { key: string; status: StepStatus }>(steps: S[]):
   return steps.find((s) => s.status === 'In progress') ?? steps.find((s) => s.status !== 'Done') ?? steps.at(-1);
 }
 
-function currentOf(view: PlanView): StepDef {
-  const status = new Map(view.steps.map((s) => [s.key, s.status]));
-  const steps = view.process.steps.filter((s) => !s.retired).map((s) => ({ ...s, status: status.get(s.key) ?? ('Not started' as StepStatus) }));
-  return currentStep(steps)!;
+/** Each item in the plan once, with the slots it fills. */
+function contentsOf(view: PlanView): { object: PlanObject; slots: string[] }[] {
+  const byId = new Map<string, { object: PlanObject; slots: string[] }>();
+  for (const o of view.outputs) {
+    const entry = byId.get(o.object.id) ?? { object: o.object, slots: [] };
+    if (o.slot !== null) entry.slots.push(o.slot);
+    byId.set(o.object.id, entry);
+  }
+  return [...byId.values()];
 }
 
 const STATUS_ICON: Record<StepStatus, string> = { 'Not started': '○', 'In progress': '◐', Done: '●' };
@@ -224,27 +229,24 @@ export function PlanHome(props: Shared & {
     }
   }, [data, item, reviews, onMarking, detailMarking, changeMarkings, vocabulary]);
 
-  // Names the step in the address, so items opened from it come back to it.
-  const shown = data && (data.process.steps.find((s) => s.key === step && !s.retired) ?? currentOf(data));
-  useEffect(() => {
-    if (shown && shown.key !== step) go({ page: 'plan', plan: planId, step: shown.key, item }, true);
-  }, [shown, step, item, planId, go]);
-
   if (view.error && !data) return <p className="error notice" role="alert">{view.error}</p>;
   if (!data) return <p className="notice">Loading…</p>;
   const status = new Map(data.steps.map((s) => [s.key, s.status]));
   const steps = data.process.steps.filter((s) => !s.retired).map((s) => ({ ...s, status: status.get(s.key) ?? 'Not started' as StepStatus }));
-  const current = steps.find((s) => s.key === step) ?? currentStep(steps)!;
+  // Without a step named in the address, the page shows what is in the plan.
+  const current = steps.find((s) => s.key === step);
+  const suggested = currentStep(steps);
   const toStep = (key: string) => go({ page: 'plan', plan: planId, step: key });
-  const open = (id: string) => go({ page: 'plan', plan: planId, step: current.key, item: id });
+  const toContents = () => go({ page: 'plan', plan: planId });
+  const open = (id: string) => go({ page: 'plan', plan: planId, step: current?.key, item: id });
   const reload = () => { view.reload(); people.reload(); reviewList.reload(); props.onChanged(); };
   const team = people.data ?? [];
   const approvalSlots = new Set(data.process.steps.flatMap((s) => s.outputs).filter((o) => o.approval).map((o) => o.key));
   const planApproval = approvalOf(reviews, planId);
   const crumbs = [
     { label: 'Plans', onClick: () => go({ page: 'plans' }) },
-    { label: data.plan.title, onClick: () => go({ page: 'plan', plan: planId }) },
-    { label: `${steps.indexOf(current) + 1}. ${current.label}`, onClick: () => toStep(current.key) },
+    { label: data.plan.title, onClick: toContents },
+    ...(current ? [{ label: `${steps.indexOf(current) + 1}. ${current.label}`, onClick: () => toStep(current.key) }] : []),
   ];
 
   if (item) {
@@ -260,7 +262,7 @@ export function PlanHome(props: Shared & {
             workspace={props.workspace}
             people={team}
             reviews={reviews}
-            needsApproval={item === planId || data.outputs.some((o) => o.object.id === item && approvalSlots.has(o.slot))}
+            needsApproval={item === planId || data.outputs.some((o) => o.object.id === item && o.slot !== null && approvalSlots.has(o.slot))}
             types={props.types}
             onChanged={reload}
             onOpen={open}
@@ -274,7 +276,7 @@ export function PlanHome(props: Shared & {
           onMarking={setDetailMarking}
           onSelect={open}
           onChanged={reload}
-          onClose={() => toStep(current.key)}
+          onClose={() => (current ? toStep(current.key) : toContents())}
         />
       </div>
     );
@@ -284,7 +286,7 @@ export function PlanHome(props: Shared & {
   const hHourLabel = props.types.find((t) => t.key === 'plan')?.fields.find((f) => f.key === 'hHour')?.label ?? 'H-hour';
   return (
     <div className="plan-home">
-      <Crumbs items={crumbs.slice(0, 2)} />
+      <Crumbs items={current ? crumbs : [crumbs[0]!, { label: data.plan.title }]} />
       <header className="plan-head">
         <div>
           <h2>{data.plan.title} <Mark marking={data.plan.marking} /> <ApprovalBadge state={planApproval.state} changed={planApproval.review?.changed} /></h2>
@@ -298,20 +300,31 @@ export function PlanHome(props: Shared & {
       </header>
       <PeoplePanel planId={planId} workspace={props.workspace} me={props.me} people={team} onChanged={reload} />
       <div className="plan-body">
-        <nav aria-label="Planning steps" className="steps">
-          <ol>
-            {steps.map((s, i) => (
-              <li key={s.key}>
-                <button type="button" aria-current={s.key === current.key ? 'step' : undefined} onClick={() => toStep(s.key)}>
-                  <StepMark status={s.status} />
-                  <span className="step-name">{i + 1}. {s.label}</span>
-                  <span className="visually-hidden">, {s.status}</span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        </nav>
-        <StepView key={current.key} {...props} view={data} step={current} steps={steps} open={open} toStep={toStep} reload={reload} people={team} reviews={reviews} />
+        <div className="plan-nav">
+          <nav aria-label="Plan" className="steps">
+            <button type="button" aria-current={!current ? 'page' : undefined} onClick={toContents}>
+              <span className="step-mark" aria-hidden="true">▤</span>
+              <span className="step-name">In this plan <span className="muted">({contentsOf(data).length})</span></span>
+            </button>
+          </nav>
+          <nav aria-label="Planning steps" className="steps">
+            <h4>{data.process.label}</h4>
+            <ol>
+              {steps.map((s, i) => (
+                <li key={s.key}>
+                  <button type="button" aria-current={s.key === current?.key ? 'step' : undefined} onClick={() => toStep(s.key)}>
+                    <StepMark status={s.status} />
+                    <span className="step-name">{i + 1}. {s.label}</span>
+                    <span className="visually-hidden">, {s.status}</span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </nav>
+        </div>
+        {current
+          ? <StepView key={current.key} {...props} view={data} step={current} steps={steps} open={open} toStep={toStep} reload={reload} people={team} reviews={reviews} />
+          : <ContentsView {...props} view={data} steps={steps} suggested={suggested} open={open} toStep={toStep} reload={reload} reviews={reviews} />}
       </div>
     </div>
   );
@@ -512,7 +525,7 @@ function SlotCard({ view, slot, items, reviews, source, active, onActive, open, 
   const add = (event: FormEvent) => {
     event.preventDefault();
     if (!existing) return;
-    void act(call(routes.addToSlot, { params: { id: view.plan.id }, body: { slot: slot.key, objectId: existing } }), () => { setExisting(''); onAdded(); });
+    void act(call(routes.addToPlan, { params: { id: view.plan.id }, body: { slot: slot.key, objectId: existing } }), () => { setExisting(''); onAdded(); });
   };
 
   return (
@@ -576,7 +589,7 @@ function CreateInSlot({ me, types, view, slot, count, onDone, onCancel }: Shared
   async function submit(event: FormEvent) {
     event.preventDefault();
     try {
-      const added = await call(routes.createInSlot, { params: { id: view.plan.id }, body: { slot: slot.key, title, marking, data } });
+      const added = await call(routes.createInPlan, { params: { id: view.plan.id }, body: { slot: slot.key, title, marking, data } });
       onDone(added.object.id);
     } catch (e) {
       setError(e);
@@ -596,5 +609,142 @@ function CreateInSlot({ me, types, view, slot, count, onDone, onCancel }: Shared
         <button type="button" onClick={onCancel}>Cancel</button>
       </p>
     </form>
+  );
+}
+
+/** Kinds of item offered first when adding to a plan. */
+const QUICK_TYPES = ['document', 'spreadsheet', 'map', 'course_of_action', 'decision_matrix'];
+
+/** Everything in the plan, grouped by type, with ways to create or add more. */
+function ContentsView({ view, steps, suggested, open, toStep, reload, reviews, ...shared }: Shared & {
+  view: PlanView;
+  steps: (StepDef & { status: StepStatus })[];
+  suggested: (StepDef & { status: StepStatus }) | undefined;
+  open: (id: string) => void;
+  toStep: (key: string) => void;
+  reload: () => void;
+  reviews: Review[];
+}) {
+  const canEdit = shared.workspace.role !== 'viewer';
+  const [creating, setCreating] = useState<string>();
+  const [existing, setExisting] = useState('');
+  const [error, setError] = useState('');
+  const contents = contentsOf(view);
+  const held = new Set(contents.map((c) => c.object.id));
+  const candidates = shared.objects.filter((o) => o.type !== 'plan' && !held.has(o.id));
+  const types = shared.types.filter((t) => t.key !== 'plan');
+  const quick = QUICK_TYPES.flatMap((key) => types.filter((t) => t.key === key));
+  // Where each slot is produced, to say which step an item belongs to.
+  const stepOf = (slot: string) => {
+    const i = steps.findIndex((s) => s.outputs.some((o) => o.key === slot));
+    return i < 0 ? undefined : { step: steps[i]!, index: i, label: findSlot(view.process, slot)?.label ?? slot };
+  };
+  const act = (work: Promise<unknown>, after?: () => void) =>
+    work.then(() => { setError(''); reload(); after?.(); }, (e: Error) => setError(e.message));
+  const add = (event: FormEvent) => {
+    event.preventDefault();
+    if (existing) void act(call(routes.addToPlan, { params: { id: view.plan.id }, body: { objectId: existing } }), () => setExisting(''));
+  };
+
+  return (
+    <section className="step contents" aria-labelledby="contents-title">
+      <header className="step-head">
+        <div>
+          <h3 id="contents-title">In this plan</h3>
+          <p className="muted">Everything the plan holds: its documents, spreadsheets, maps, courses of action and other items.</p>
+        </div>
+      </header>
+      {suggested && (
+        <p className="next" role="status">
+          Planning: <button type="button" className="link" onClick={() => toStep(suggested.key)}>step {steps.indexOf(suggested) + 1}, {suggested.label}</button>
+          <span className="muted"> · {suggested.status}</span>
+        </p>
+      )}
+      {canEdit && (
+        <div className="contents-tools">
+          <div className="actions" role="group" aria-label="Create in this plan">
+            {quick.map((t) => (
+              <button key={t.key} type="button" aria-pressed={creating === t.key} onClick={() => setCreating(creating === t.key ? undefined : t.key)}>
+                New {t.label.toLowerCase()}
+              </button>
+            ))}
+            <button type="button" aria-pressed={creating === ''} onClick={() => setCreating(creating === '' ? undefined : '')}>New other item…</button>
+          </div>
+          {candidates.length > 0 && (
+            <form className="add-link" onSubmit={add}>
+              <select aria-label="Add an existing item to the plan" value={existing} onChange={(e) => setExisting(e.target.value)}>
+                <option value="">Add an existing item…</option>
+                {types.map((t) => {
+                  const of = candidates.filter((o) => o.type === t.key);
+                  return of.length > 0 && (
+                    <optgroup key={t.key} label={t.label}>
+                      {of.map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}
+                    </optgroup>
+                  );
+                })}
+              </select>
+              <button disabled={!existing}>Add</button>
+            </form>
+          )}
+        </div>
+      )}
+      {creating !== undefined && (
+        <div className="panel">
+          <CreateObject
+            key={creating}
+            {...shared}
+            planId={view.plan.id}
+            initialType={creating || undefined}
+            defaultMarking={view.plan.marking}
+            onSelect={(id) => { setCreating(undefined); reload(); open(id); }}
+            onCancel={() => setCreating(undefined)}
+          />
+        </div>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+
+      {contents.length === 0 && (
+        <p className="muted">
+          Nothing in this plan yet. Create a document, spreadsheet or map above, or work through the planning steps on the left: each step says what it produces.
+        </p>
+      )}
+      {types.map((type) => {
+        const group = contents.filter((c) => c.object.type === type.key);
+        return group.length > 0 && (
+          <section key={type.key} aria-labelledby={`contents-${type.key}`}>
+            <h4 id={`contents-${type.key}`}>{type.label} <span className="muted">({group.length})</span></h4>
+            <ul className="rows">
+              {group.map(({ object, slots }) => {
+                const approval = approvalOf(reviews, object.id);
+                return (
+                  <li key={object.id}>
+                    <span>
+                      <UnitSymbol code={object.data.sidc} />
+                      <button type="button" className="link" onClick={() => open(object.id)}>{object.title}</button>
+                      {slots.map((slot) => {
+                        const at = stepOf(slot);
+                        return at && (
+                          <button key={slot} type="button" className="link muted fills" onClick={() => toStep(at.step.key)}>
+                            {at.label}, step {at.index + 1}
+                          </button>
+                        );
+                      })}
+                    </span>
+                    {approval.state !== 'draft' && <ApprovalBadge state={approval.state} changed={approval.review?.changed} />}
+                    <Mark marking={object.marking} />
+                    {canEdit && (
+                      <button type="button" className="link quiet" aria-label={`Take ${object.title} out of the plan`}
+                        onClick={() => void act(call(routes.removeFromPlan, { params: { id: view.plan.id, objectId: object.id } }))}>
+                        Take out
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
+    </section>
   );
 }

@@ -1,4 +1,4 @@
-import { type ArtifactKind, addOptions, isArtifact, missingOptions } from '@military/content';
+import { addOptions, isArtifact, missingOptions } from '@military/content';
 import {
   type Marking,
   type ObjectData,
@@ -37,16 +37,20 @@ export async function planState(db: Queryable, actor: Actor, planId: string, loc
 }
 
 export interface PlanOutput {
-  slot: string;
+  /** Null for an item in the plan that fills none of its slots. */
+  slot: string | null;
   /** The "is in plan" relationship, used to take the item out again. */
   relationshipId: string;
   object: PlanObject;
 }
 
-/** Items in the plan's slots that the actor may see. Hidden items are left out, so their existence is not disclosed. */
+/**
+ * Items in the plan that the actor may see: one entry for each slot an item fills, or one with no slot for an item
+ * that fills none. Hidden items are left out, so their existence is not disclosed.
+ */
 export async function outputs(db: Queryable, actor: Actor, planId: string): Promise<PlanOutput[]> {
   const params: unknown[] = [planId];
-  const { rows } = await db.query<Parameters<typeof toObject>[0] & { slot: string; relationship_id: string }>(
+  const { rows } = await db.query<Parameters<typeof toObject>[0] & { slot: string | null; relationship_id: string }>(
     `select r.slot, r.id as relationship_id, ${OBJECT_COLUMNS}
      from relationships r join objects o on o.id = r.from_id
      where r.kind = 'in_plan' and r.to_id = $1 and r.removed_at is null and ${visible(db, actor, 'o', params)}
@@ -109,9 +113,13 @@ export async function planContents(db: Queryable, actor: Actor, planId: string) 
   return { plan: state.plan, process: state.process, outputs: await outputs(db, actor, planId) };
 }
 
-/** The items of a type in the plan, if its process has a slot for that type; otherwise undefined. */
+/**
+ * The items of a type in the plan, if its process has a slot for that type or the plan holds any; otherwise
+ * undefined, and tables in the plan's documents list the workspace's items of that type instead.
+ */
 export function planItemsOfType(contents: Awaited<ReturnType<typeof planContents>>, type: string): PlanObject[] | undefined {
-  if (!contents.process.steps.some((s) => s.outputs.some((o) => o.type === type))) return undefined;
+  const planned = contents.process.steps.some((s) => s.outputs.some((o) => o.type === type)) || contents.outputs.some((o) => o.object.type === type);
+  if (!planned) return undefined;
   const seen = new Map<string, PlanObject>();
   for (const o of contents.outputs) if (o.object.type === type) seen.set(o.object.id, o.object);
   return [...seen.values()];
@@ -172,67 +180,94 @@ async function checkRoom(db: Queryable, actor: Actor, planId: string, slot: Slot
   }
 }
 
-/** Puts an item that already exists into one of the plan's slots. */
-export async function addToSlot(db: Db, actor: Actor, planId: string, input: { slot: string; objectId: string }): Promise<PlanOutput> {
+/** Puts an item that already exists in the plan, and into one of its slots if `slot` is given. */
+export async function addToPlan(db: Db, actor: Actor, planId: string, input: { slot?: string | undefined; objectId: string }): Promise<PlanOutput> {
   return db.tx(async (tx) => {
     // The same lock as other relationship changes, so checks and inserts cannot interleave.
     await tx.query('select pg_advisory_xact_lock(3)');
     const state = await planState(tx, actor, planId, true);
     await requireRole(tx, actor, state.plan.workspaceId, 'editor');
-    const slot = usableSlot(state.process, input.slot);
+    const slot = input.slot === undefined ? undefined : usableSlot(state.process, input.slot);
     const item = await getObject(tx, actor, input.objectId);
     if (item.id === planId) throw invalid('A plan cannot hold itself');
+    if (item.type === 'plan') throw invalid('A plan cannot hold another plan');
     if (item.workspaceId !== state.plan.workspaceId) throw invalid('Only items in the same workspace can be added to a plan');
-    if (item.type !== slot.type) throw invalid(`"${slot.label}" holds ${slot.type} items, not ${item.type}`);
     const current = await outputs(tx, actor, planId);
-    if (slot.choose && !current.some((o) => o.slot === slot.choose && o.object.id === item.id)) {
-      const source = findSlot(state.process, slot.choose);
-      throw invalid(`Choose one of the items in "${source?.label ?? slot.choose}"`);
+    const held = current.filter((o) => o.object.id === item.id);
+    if (slot) {
+      if (item.type !== slot.type) throw invalid(`"${slot.label}" holds ${slot.type} items, not ${item.type}`);
+      if (slot.choose && !current.some((o) => o.slot === slot.choose && o.object.id === item.id)) {
+        const source = findSlot(state.process, slot.choose);
+        throw invalid(`Choose one of the items in "${source?.label ?? slot.choose}"`);
+      }
+      if (held.some((o) => o.slot === slot.key)) throw conflict(`This item is already in "${slot.label}"`);
+      await checkRoom(tx, actor, planId, slot);
+    } else if (held.length > 0) {
+      throw conflict('This item is already in the plan');
     }
-    if (current.some((o) => o.slot === slot.key && o.object.id === item.id)) throw conflict(`This item is already in "${slot.label}"`);
-    await checkRoom(tx, actor, planId, slot);
-    const { rows } = await tx.query<{ id: string }>(
-      `insert into relationships (kind, from_id, to_id, slot, created_by) values ('in_plan', $1, $2, $3, $4) returning id`,
-      [item.id, planId, slot.key, actor.id],
-    );
-    const relationshipId = rows[0]!.id;
+    // Filling a slot takes the place of being in the plan without one.
+    const loose = held.filter((o) => o.slot === null).map((o) => o.relationshipId);
+    if (loose.length) await tx.query('update relationships set removed_at = now(), removed_by = $2 where id = any($1::uuid[])', [loose, actor.id]);
+    const relationshipId = await link(tx, actor, item.id, planId, slot?.key ?? null);
     await audit(tx, {
       actorId: actor.id,
       action: 'plan.item_added',
       workspaceId: state.plan.workspaceId,
       resourceType: 'plan',
       resourceId: planId,
-      detail: { slot: slot.key, object: item.id, relationship: relationshipId },
+      detail: { slot: slot?.key ?? null, object: item.id, relationship: relationshipId },
     });
-    return { slot: slot.key, relationshipId, object: item };
+    return { slot: slot?.key ?? null, relationshipId, object: item };
   });
 }
 
-/** Creates an item from the slot's recipe and puts it in the slot. */
-export async function createInSlot(
+async function link(db: Queryable, actor: Actor, objectId: string, planId: string, slot: string | null): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into relationships (kind, from_id, to_id, slot, created_by) values ('in_plan', $1, $2, $3, $4) returning id`,
+    [objectId, planId, slot, actor.id],
+  );
+  return rows[0]!.id;
+}
+
+/** Creates an item in the plan: from a slot's recipe and into that slot, or of a type without one. */
+export async function createInPlan(
   db: Db,
   actor: Actor,
   live: Live,
   planId: string,
-  input: { slot: string; title: string; marking: Marking; data?: ObjectData | undefined },
+  input: {
+    slot?: string | undefined;
+    type?: string | undefined;
+    title: string;
+    marking: Marking;
+    data?: ObjectData | undefined;
+    template?: string | undefined;
+    copyFrom?: string | undefined;
+  },
 ): Promise<PlanOutput> {
-  // Checked first so a refused request leaves no item behind. addToSlot checks again under its lock.
+  // Checked first so a refused request leaves no item behind. addToPlan checks again under its lock.
   const state = await planState(db, actor, planId);
   await requireRole(db, actor, state.plan.workspaceId, 'editor');
-  const slot = usableSlot(state.process, input.slot);
-  if (slot.choose) throw invalid(`"${slot.label}" is filled by choosing an item that is already in the plan`);
-  await checkRoom(db, actor, planId, slot);
+  const slot = input.slot === undefined ? undefined : usableSlot(state.process, input.slot);
+  if (slot?.choose) throw invalid(`"${slot.label}" is filled by choosing an item that is already in the plan`);
+  if (slot) await checkRoom(db, actor, planId, slot);
+  const type = slot?.type ?? input.type;
+  if (!type) throw invalid('Give a slot or a type');
+  if (type === 'plan') throw invalid('A plan cannot hold another plan');
   const base = { workspaceId: state.plan.workspaceId, title: input.title, marking: input.marking };
-  const item = isArtifact(slot.type)
-    ? await createArtifact(db, actor, live, { ...base, type: slot.type as ArtifactKind, template: slot.template }, {
+  const item = isArtifact(type)
+    ? await createArtifact(db, actor, live, { ...base, type, template: slot ? slot.template : input.template, copyFrom: input.copyFrom }, {
         id: planId,
         hHour: typeof state.plan.data.hHour === 'string' ? state.plan.data.hHour : undefined,
       })
-    : await createObject(db, actor, { ...base, type: slot.type, data: { ...slot.data, ...input.data } });
-  return addToSlot(db, actor, planId, { slot: slot.key, objectId: item.id });
+    : await createObject(db, actor, { ...base, type, data: { ...slot?.data, ...input.data } });
+  return addToPlan(db, actor, planId, { slot: slot?.key, objectId: item.id });
 }
 
-/** Takes an item out of a slot without deleting it. Taking it out of a slot that others choose from takes it out of those too. */
+/**
+ * Takes an item out of a slot without deleting it. Taking it out of a slot that others choose from takes it out of
+ * those too. The item stays in the plan; taking out a relationship with no slot takes it out of the plan.
+ */
 export async function removeFromSlot(db: Db, actor: Actor, planId: string, relationshipId: string): Promise<string[]> {
   return db.tx(async (tx) => {
     await tx.query('select pg_advisory_xact_lock(3)');
@@ -242,25 +277,52 @@ export async function removeFromSlot(db: Db, actor: Actor, planId: string, relat
     const target = current.find((o) => o.relationshipId === relationshipId);
     if (!target) throw notFound('Plan item');
     const chosen = new Set(
-      state.process.steps.flatMap((s) => s.outputs).filter((s) => s.choose === target.slot).map((s) => s.key),
+      state.process.steps.flatMap((s) => s.outputs).filter((s) => target.slot !== null && s.choose === target.slot).map((s) => s.key),
     );
     const removed = current.filter(
-      (o) => o.relationshipId === relationshipId || (chosen.has(o.slot) && o.object.id === target.object.id),
+      (o) => o.relationshipId === relationshipId || (o.slot !== null && chosen.has(o.slot) && o.object.id === target.object.id),
     );
-    await tx.query('update relationships set removed_at = now(), removed_by = $2 where id = any($1::uuid[])', [
-      removed.map((o) => o.relationshipId),
-      actor.id,
-    ]);
+    await unlink(tx, actor, removed);
+    const left = current.some((o) => o.object.id === target.object.id && !removed.includes(o));
+    if (target.slot !== null && !left) await link(tx, actor, target.object.id, planId, null);
     await audit(tx, {
       actorId: actor.id,
       action: 'plan.item_removed',
       workspaceId: state.plan.workspaceId,
       resourceType: 'plan',
       resourceId: planId,
-      detail: { object: target.object.id, slots: removed.map((o) => o.slot) },
+      detail: { object: target.object.id, slots: removed.map((o) => o.slot), inPlan: target.slot !== null },
     });
     return [planId, target.object.id];
   });
+}
+
+/** Takes an item out of the plan and every slot it fills, without deleting it. */
+export async function removeFromPlan(db: Db, actor: Actor, planId: string, objectId: string): Promise<string[]> {
+  return db.tx(async (tx) => {
+    await tx.query('select pg_advisory_xact_lock(3)');
+    const state = await planState(tx, actor, planId, true);
+    await requireRole(tx, actor, state.plan.workspaceId, 'editor');
+    const removed = (await outputs(tx, actor, planId)).filter((o) => o.object.id === objectId);
+    if (removed.length === 0) throw notFound('Plan item');
+    await unlink(tx, actor, removed);
+    await audit(tx, {
+      actorId: actor.id,
+      action: 'plan.item_removed',
+      workspaceId: state.plan.workspaceId,
+      resourceType: 'plan',
+      resourceId: planId,
+      detail: { object: objectId, slots: removed.map((o) => o.slot), inPlan: false },
+    });
+    return [planId, objectId];
+  });
+}
+
+async function unlink(db: Queryable, actor: Actor, removed: PlanOutput[]): Promise<void> {
+  await db.query('update relationships set removed_at = now(), removed_by = $2 where id = any($1::uuid[])', [
+    removed.map((o) => o.relationshipId),
+    actor.id,
+  ]);
 }
 
 export async function setStepStatus(db: Db, actor: Actor, planId: string, step: string, status: StepStatus): Promise<void> {

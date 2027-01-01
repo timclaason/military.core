@@ -10,7 +10,7 @@ import { authConfigFromEnv, vocabularyFromEnv } from './config.ts';
 
 const { storeIndex } = artifacts;
 const { createObject, createObjectIn } = objects;
-const { addToSlot, setStepStatus } = plans;
+const { addToPlan, setStepStatus } = plans;
 const { setPerson } = reviews;
 const { createRelationship } = relationships;
 const { createWorkspace, setMember } = workspaces;
@@ -269,7 +269,7 @@ const slots: [string, string][] = [
   ['evaluation_criteria', comparisonId], ['environment', overlayId], ['courses_of_action', coa], ['courses_of_action', coa2],
   ['decision_points', decision], ['order', orderId],
 ];
-for (const [slot, objectId] of slots) await addToSlot(db, planner, plan, { slot, objectId });
+for (const [slot, objectId] of slots) await addToPlan(db, planner, plan, { slot, objectId });
 for (const step of ['receipt', 'mission_analysis', 'coa_development', 'coa_analysis']) await setStepStatus(db, planner, plan, step, 'Done');
 await setStepStatus(db, planner, plan, 'coa_comparison', 'In progress');
 await setPerson(db, planner, plan, { subject: 'commander', role: 'approver', assigned: true });

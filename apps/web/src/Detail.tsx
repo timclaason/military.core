@@ -21,13 +21,21 @@ interface Props {
 export const issueMap = (error: unknown) =>
   error instanceof RequestError ? Object.fromEntries(error.issues.map((i) => [i.field, i.message])) : {};
 
-export function CreateObject({ me, workspace, types, objects, onSelect, onChanged }: Props) {
+export function CreateObject({ me, workspace, types, objects, onSelect, onChanged, planId, initialType, defaultMarking, onCancel }: Props & {
+  /** Creates the item in this plan. */
+  planId?: string | undefined;
+  initialType?: string | undefined;
+  defaultMarking?: Marking | undefined;
+  onCancel?: (() => void) | undefined;
+}) {
   const vocabulary = useVocabulary();
   const creatable = types.filter((t) => t.key !== 'plan');
-  const [typeKey, setTypeKey] = useState(() => (creatable.some((t) => t.key === 'task') ? 'task' : creatable[0]?.key ?? ''));
+  const [typeKey, setTypeKey] = useState(() =>
+    creatable.some((t) => t.key === initialType) ? initialType! : creatable.some((t) => t.key === 'task') ? 'task' : creatable[0]?.key ?? '',
+  );
   const [title, setTitle] = useState('');
   const [data, setData] = useState({});
-  const [marking, setMarking] = useState<Marking>(vocabulary.lowestMarking);
+  const [marking, setMarking] = useState<Marking>(defaultMarking ?? vocabulary.lowestMarking);
   const [start, setStart] = useState('template:blank');
   const [error, setError] = useState<unknown>();
   const artifact = isArtifact(typeKey);
@@ -38,9 +46,12 @@ export function CreateObject({ me, workspace, types, objects, onSelect, onChange
     const base = { workspaceId: workspace.id, type: typeKey, title, marking };
     const [source, value] = start.split(':');
     try {
-      const created = artifact
-        ? await call(routes.createArtifact, { body: { ...base, type: typeKey as ArtifactKind, [source!]: value } })
-        : await call(routes.createObject, { body: { ...base, data } });
+      const from = artifact ? { [source!]: value } : { data };
+      const created = planId
+        ? (await call(routes.createInPlan, { params: { id: planId }, body: { type: typeKey, title, marking, ...from } })).object
+        : artifact
+          ? await call(routes.createArtifact, { body: { ...base, type: typeKey as ArtifactKind, [source!]: value } })
+          : await call(routes.createObject, { body: { ...base, data } });
       onChanged();
       onSelect(created.id);
     } catch (e) {
@@ -49,7 +60,7 @@ export function CreateObject({ me, workspace, types, objects, onSelect, onChange
   }
   return (
     <form onSubmit={submit}>
-      <h2>New item</h2>
+      <h2>{planId ? `New ${types.find((t) => t.key === typeKey)?.label.toLowerCase() ?? 'item'} in this plan` : 'New item'}</h2>
       <div className="field">
         <label htmlFor="new-type">Type</label>
         <select id="new-type" value={typeKey} onChange={(e) => { setTypeKey(e.target.value); setData({}); setStart('template:blank'); setError(undefined); }}>
@@ -76,7 +87,10 @@ export function CreateObject({ me, workspace, types, objects, onSelect, onChange
       )}
       <MarkingInput value={marking} onChange={setMarking} holder={me} />
       {error instanceof Error && <p className="error" role="alert">{error.message}</p>}
-      <button className="primary">Create</button>
+      <p className="actions">
+        <button className="primary">Create</button>
+        {onCancel && <button type="button" onClick={onCancel}>Cancel</button>}
+      </p>
     </form>
   );
 }

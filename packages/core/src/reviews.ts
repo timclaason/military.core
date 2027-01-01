@@ -215,17 +215,17 @@ export type BaselineState = 'unchanged' | 'changed' | 'removed' | 'added' | 'not
 async function baselineOf(db: Queryable, live: Live, actor: Actor, row: ReviewRow) {
   const params: unknown[] = [row.id, row.plan_id];
   const { rows: base } = await db.query<ObjectRow & {
-    slot: string; base_revision: number; content_version: number | null; deleted_at: Date | null; content_changed_at: Date | null; still_in: boolean;
+    slot: string | null; base_revision: number; content_version: number | null; deleted_at: Date | null; content_changed_at: Date | null; still_in: boolean;
   }>(
-    `select b.slot, b.revision as base_revision, b.content_version, ${OBJECT_COLUMNS}, o.deleted_at, o.content_changed_at,
+    `select nullif(b.slot, '') as slot, b.revision as base_revision, b.content_version, ${OBJECT_COLUMNS}, o.deleted_at, o.content_changed_at,
        exists (select 1 from relationships x where x.kind = 'in_plan' and x.from_id = b.object_id and x.to_id = $2
-               and x.slot = b.slot and x.removed_at is null) as still_in
+               and coalesce(x.slot, '') = b.slot and x.removed_at is null) as still_in
      from baseline_items b join objects o on o.id = b.object_id
      where b.review_id = $1 and ${readable(db, actor, 'o', params)}
      order by o.title, o.id`,
     params,
   );
-  const items: { slot: string; state: BaselineState; object: PlanObject }[] = [];
+  const items: { slot: string | null; state: BaselineState; object: PlanObject }[] = [];
   for (const b of base) {
     const object = toObject(b);
     let state: BaselineState = 'unchanged';
@@ -237,11 +237,11 @@ async function baselineOf(db: Queryable, live: Live, actor: Actor, row: ReviewRo
     items.push({ slot: b.slot, state, object });
   }
   const nowParams: unknown[] = [row.id, row.plan_id, row.submitted_at];
-  const { rows: now } = await db.query<ObjectRow & { slot: string; after: boolean }>(
+  const { rows: now } = await db.query<ObjectRow & { slot: string | null; after: boolean }>(
     `select x.slot, x.created_at > $3 as after, ${OBJECT_COLUMNS}
      from relationships x join objects o on o.id = x.from_id
      where x.kind = 'in_plan' and x.to_id = $2 and x.removed_at is null and ${visible(db, actor, 'o', nowParams)}
-       and not exists (select 1 from baseline_items b where b.review_id = $1 and b.object_id = x.from_id and b.slot = x.slot)
+       and not exists (select 1 from baseline_items b where b.review_id = $1 and b.object_id = x.from_id and b.slot = coalesce(x.slot, ''))
      order by x.created_at, x.id`,
     nowParams,
   );
@@ -387,7 +387,8 @@ export async function submit(db: Db, actor: Actor, live: Live, planId: string, i
 
   // The exact content being approved is kept as a version.
   const contentVersion = isArtifact(item.type) ? await live.saveVersion(actor, item.id, item.type as ArtifactKind, 'Submitted for approval') : null;
-  // Submitting the plan also records its items: those both the submitter and the approver can see.
+  // Submitting the plan also records its items: those both the submitter and the approver can see. An item that
+  // fills no slot is recorded with an empty one.
   const baseline: { slot: string; id: string; revision: number; version: number | null }[] = [];
   if (item.id === planId) {
     for (const o of await outputs(db, actor, planId)) {
@@ -395,7 +396,7 @@ export async function submit(db: Db, actor: Actor, live: Live, planId: string, i
       const version = isArtifact(o.object.type)
         ? await snapshotVersion(db, live, actor, o.object.id, o.object.type, 'Submitted with the plan for approval')
         : null;
-      baseline.push({ slot: o.slot, id: o.object.id, revision: o.object.revision, version });
+      baseline.push({ slot: o.slot ?? '', id: o.object.id, revision: o.object.revision, version });
     }
   }
   let told: string[] = [];
@@ -642,7 +643,7 @@ export async function flagChanges(db: Db, live: Live, ids: string[], by: string 
           const { rows: membership } = await db.query<{ moved: boolean }>(
             `select exists (select 1 from baseline_items b where b.review_id = $1 and not exists (
                  select 1 from relationships x where x.kind = 'in_plan' and x.from_id = b.object_id and x.to_id = $2
-                   and x.slot = b.slot and x.removed_at is null))
+                   and coalesce(x.slot, '') = b.slot and x.removed_at is null))
                or exists (select 1 from relationships x where x.kind = 'in_plan' and x.to_id = $2 and x.removed_at is null
                  and x.created_at > $3) as moved`,
             [r.id, r.plan_id, r.submitted_at],

@@ -24,11 +24,11 @@ interface Plan {
   plan: { id: string; title: string };
   process: { key: string; version: number; workspaceId: string | null; steps: { key: string }[] };
   steps: { key: string; status: string }[];
-  outputs: { slot: string; relationshipId: string; object: { id: string; type: string; title: string } }[];
+  outputs: { slot: string | null; relationshipId: string; object: { id: string; type: string; title: string } }[];
   actions: { step: string; key: string; matrix: string | null; pending: number }[];
 }
 const getPlan = async (id: string, user = ADMIN) => (await call(user, 'GET', `/plans/${id}`)).body as Plan;
-const slotted = async (id: string, slot: string, user = ADMIN) =>
+const slotted = async (id: string, slot: string | null, user = ADMIN) =>
   (await getPlan(id, user)).outputs.filter((o) => o.slot === slot).map((o) => o.object.title);
 
 async function newPlan(extra: object = {}, workspaceId = ws) {
@@ -130,7 +130,10 @@ test('slots hold their own type, from the same workspace, and plan links are cha
 
   expect((await call(ADMIN, 'DELETE', `/plans/${plan}/items/${added.body.relationshipId}`)).status).toBe(200);
   expect(await slotted(plan, 'tasks')).toEqual([]);
-  // Taking it out of the plan does not delete it.
+  // Taking it out of a slot leaves it in the plan; taking it out of the plan does not delete it.
+  expect(await slotted(plan, null)).toEqual(['Secure bridge']);
+  expect((await call(ADMIN, 'DELETE', `/plans/${plan}/contents/${task}`)).status).toBe(200);
+  expect((await getPlan(plan)).outputs).toEqual([]);
   expect((await call(ADMIN, 'GET', `/objects/${task}`)).status).toBe(200);
 });
 
@@ -143,8 +146,45 @@ test('the selected course of action is chosen from the plan, and leaves with it'
   expect((await call(ADMIN, 'POST', `/plans/${plan}/items`, { slot: 'selected_coa', objectId: coa1.object.id })).status).toBe(201);
   expect(await slotted(plan, 'selected_coa')).toEqual(['COA 1']);
 
+  // It leaves the selection with its slot, and stays in the plan.
   await call(ADMIN, 'DELETE', `/plans/${plan}/items/${coa1.relationshipId}`);
-  expect((await getPlan(plan)).outputs).toEqual([]);
+  expect((await getPlan(plan)).outputs.map((o) => [o.slot, o.object.title])).toEqual([[null, 'COA 1']]);
+});
+
+test('a plan holds any item, in a slot or not, and each item once', async () => {
+  const plan = await newPlan();
+  const sheet = await call(ADMIN, 'POST', `/plans/${plan}/items/new`, { type: 'spreadsheet', title: 'Fuel', marking: U });
+  expect(sheet.status).toBe(201);
+  expect(sheet.body).toMatchObject({ slot: null, object: { type: 'spreadsheet', title: 'Fuel' } });
+  const doc = await call(ADMIN, 'POST', `/plans/${plan}/items/new`, { type: 'document', title: 'Notes', template: 'opord', marking: U });
+  expect(doc.status).toBe(201);
+  const copy = await call(ADMIN, 'POST', `/plans/${plan}/items/new`, { type: 'spreadsheet', title: 'Fuel 2', copyFrom: sheet.body.object.id, marking: U });
+  expect(copy.status).toBe(201);
+  const unit = await call(ADMIN, 'POST', `/plans/${plan}/items/new`, { type: 'unit', title: '1-5 CAV', marking: U, data: { echelon: 'Battalion' } });
+  expect(unit.status).toBe(201);
+  // A slot or a type, not both, and never a plan in a plan.
+  expect((await call(ADMIN, 'POST', `/plans/${plan}/items/new`, { title: 'X', marking: U })).status).toBe(400);
+  expect((await call(ADMIN, 'POST', `/plans/${plan}/items/new`, { slot: 'tasks', type: 'task', title: 'X', marking: U })).status).toBe(400);
+  expect((await call(ADMIN, 'POST', `/plans/${plan}/items/new`, { type: 'plan', title: 'X', marking: U })).status).toBe(422);
+  expect((await call(ADMIN, 'POST', `/plans/${plan}/items`, { objectId: await newPlan() })).status).toBe(422);
+
+  // An existing item joins the plan once; giving it a slot later moves it into the slot.
+  const task = (await call(ADMIN, 'POST', '/objects', { workspaceId: ws, type: 'task', title: 'Screen', marking: U })).body.id;
+  expect((await call(ADMIN, 'POST', `/plans/${plan}/items`, { objectId: task })).status).toBe(201);
+  expect((await call(ADMIN, 'POST', `/plans/${plan}/items`, { objectId: task })).status).toBe(409);
+  expect((await call(ADMIN, 'POST', `/plans/${plan}/items`, { slot: 'tasks', objectId: task })).status).toBe(201);
+  const outputs = (await getPlan(plan)).outputs;
+  expect(outputs.map((o) => [o.slot, o.object.title])).toEqual([
+    [null, 'Fuel'], [null, 'Notes'], [null, 'Fuel 2'], [null, '1-5 CAV'], ['tasks', 'Screen'],
+  ]);
+  expect((await call(ADMIN, 'POST', `/plans/${plan}/items`, { objectId: task })).status).toBe(409);
+
+  // Only editors add, and readers see only what they may.
+  expect((await call(VIEWER, 'POST', `/plans/${plan}/items/new`, { type: 'task', title: 'V', marking: U })).status).toBe(403);
+  expect((await call(VIEWER, 'DELETE', `/plans/${plan}/contents/${task}`)).status).toBe(403);
+  await call(ADMIN, 'POST', `/plans/${plan}/items/new`, { type: 'task', title: 'Secret task', marking: S });
+  expect((await getPlan(plan, VIEWER)).outputs.map((o) => o.object.title)).not.toContain('Secret task');
+  expect((await call(ADMIN, 'DELETE', `/plans/${plan}/contents/${randomUUID()}`)).status).toBe(404);
 });
 
 test('readers see only the plan items they may see, and only editors change a plan', async () => {

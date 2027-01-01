@@ -216,8 +216,9 @@ export interface PlanSummary {
   process: { key: string; label: string };
   steps: (PlanStep & { label: string })[];
 }
+/** An item in a plan. Each slot it fills is a separate entry; `slot` is null for an item that fills none. */
 export interface PlanOutput {
-  slot: string;
+  slot: string | null;
   relationshipId: string;
   object: PlanObject;
 }
@@ -277,7 +278,7 @@ export interface ReviewChanges {
     content: { op: 'same' | 'added' | 'removed'; text: string }[] | null;
   };
   dependencies: { object: PlanObject; changedAt: Timestamp; via: { kind: string; via: string } }[];
-  baseline: { slot: string; state: BaselineState; object: PlanObject }[] | null;
+  baseline: { slot: string | null; state: BaselineState; object: PlanObject }[] | null;
   notice: string;
 }
 export interface Waiting {

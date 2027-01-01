@@ -80,6 +80,7 @@ export const params = {
   /** A type or process in a workspace. */
   keyed: z.object({ id, key }),
   planItem: z.object({ id, relationshipId: id }),
+  planContent: z.object({ id, objectId: id }),
   step: z.object({ id, step: key }),
   action: z.object({ id, step: key, action: key }),
   version: z.object({ id, version: z.coerce.number().int().min(1).max(1_000_000_000) }),
@@ -146,8 +147,22 @@ export const bodies = {
     note: note.optional(),
   }),
   restore: z.object({ revision: z.number().int(), expectedRevision: z.number().int() }),
-  slotItem: z.object({ slot: key, objectId: id }),
-  slotNew: z.object({ slot: key, title: name, marking, data: data.optional() }),
+  /** Without a slot, the item is in the plan without filling any step's output. */
+  addItem: z.object({ slot: key.optional(), objectId: id }),
+  /** Either a slot, whose recipe says what to make, or a type. */
+  newItem: z
+    .object({
+      slot: key.optional(),
+      type: key.optional(),
+      title: name,
+      marking,
+      data: data.optional(),
+      /** For documents, spreadsheets and other content: a template, or an item to copy. */
+      template: key.optional(),
+      copyFrom: id.optional(),
+    })
+    .refine((n) => (n.slot === undefined) !== (n.type === undefined), 'Give a slot or a type, not both')
+    .refine((n) => !(n.slot && (n.template || n.copyFrom)), "A slot's recipe says how to start its item"),
   stepStatus: z.object({ status: z.enum(STEP_STATUSES) }),
   person: z.object({ subject: name, role: z.enum(PLAN_ROLES), assigned: z.boolean() }),
   submit: z.object({ objectId: id, note: note.optional() }),

@@ -135,13 +135,15 @@ button:disabled { opacity: 0.5; cursor: default; }
 .plan-head h2 { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .plan-head p { margin: 0.25rem 0 0; }
 .plan-body { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
-.steps { position: sticky; top: 2rem; min-width: 0; }
+.plan-nav { position: sticky; top: 2rem; min-width: 0; display: flex; flex-direction: column; gap: 0.75rem; }
+.steps { min-width: 0; }
+.steps h4 { font-size: 0.8rem; color: var(--muted); margin: 0 0 0.3rem 0.6rem; text-transform: uppercase; letter-spacing: 0.03em; font-weight: 600; }
 :is(.tabs, .crumbs, .steps) { padding-top: 0; padding-bottom: 0; border-right: 0; }
 .crumbs, .steps { padding: 0; border: 0; }
 .steps ol { display: flex; flex-direction: column; gap: 0.15rem; }
 .steps button { position: relative; display: flex; align-items: baseline; gap: 0.5rem; width: 100%; text-align: left; border-color: transparent; background: none; }
 .steps button:hover { background: var(--panel); }
-.steps button[aria-current='step'] { background: var(--panel); border-color: var(--accent); font-weight: 600; }
+.steps button:is([aria-current='step'], [aria-current='page']) { background: var(--panel); border-color: var(--accent); font-weight: 600; }
 .step-mark { color: var(--muted); width: 1em; flex: none; }
 .step-mark.step-in-progress, .step-mark.step-done { color: var(--accent); }
 .step { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 1rem 1.25rem 1.25rem; min-width: 0; }
@@ -159,12 +161,19 @@ button:disabled { opacity: 0.5; cursor: default; }
 .slot .add-link { margin-top: 0.5rem; }
 .slot .add-link select { flex: 1; min-width: 0; }
 .create-slot { margin-top: 0.5rem; }
+.contents-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; margin-top: 1rem; }
+.contents-tools .actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0; }
+.contents-tools button[aria-pressed='true'] { border-color: var(--accent); }
+.contents .panel { margin-top: 0.75rem; background: var(--bg); }
+.contents .rows li > span:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.6rem; flex: 1 1 auto; min-width: 0; }
+button.fills { font-size: 0.85rem; }
 button.quiet { color: var(--muted); font-size: 0.85rem; }
 
 @media (max-width: 720px) {
   .plan-home, .page-wide { padding: 0.9rem; }
   .plan-body { grid-template-columns: minmax(0, 1fr); }
-  .steps { position: static; border-bottom: 0; }
+  .plan-nav { position: static; }
+  .steps { border-bottom: 0; }
   .tabs { border-bottom: 1px solid var(--line); }
   .steps ol { flex-direction: row; overflow-x: auto; padding-bottom: 0.25rem; }
   .steps button { white-space: nowrap; width: auto; }

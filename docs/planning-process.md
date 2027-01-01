@@ -55,7 +55,7 @@ New built-in type `plan`:
 - **Outputs:** for each slot, the items that fill it, including the selected COA
 - **H-hour and D-day:** the default for the plan's courses of action
 
-Each item in a slot has an automatic `in_plan` relationship to the plan, which records the slot. Graph queries and impact analysis therefore see plan contents, and there is no second record to keep in step. These relationships change only through the plan. An item can be in more than one plan, for example a shared assumption, and items in no plan stay in Browse. For now an item must be in the same workspace as the plan.
+Each item in a plan has an automatic `in_plan` relationship to it, which records the slot it fills, if any: an item can be in a plan without filling a slot, such as a spreadsheet someone made for their own working. Graph queries and impact analysis therefore see plan contents, and there is no second record to keep in step. These relationships change only through the plan. An item can be in more than one plan, for example a shared assumption, and items in no plan stay in Browse. For now an item must be in the same workspace as the plan.
 
 The selected course of action is a slot of its own, filled by choosing one of the plan's courses of action rather than creating one. Taking a course of action out of the plan also unselects it.
 
@@ -64,7 +64,7 @@ Slotted items someone isn't cleared for are left out of what they see, so the pl
 ## Screens
 
 - **Plans** (workspace home): the workspace's plans, with each plan's kind, status and current step, plus a "New plan" button that asks for title, kind and process (MDMP preselected).
-- **Plan home:** the steps down the side, each with its status, and the selected step in the main area. The main area shows the step's purpose, an output card for each slot (filled: title, status and marking; empty: "Create warning order 1"), the items it uses, and one suggested next action.
+- **Plan home:** opens on everything in the plan, grouped by type, with buttons to create a document, spreadsheet, map, course of action, decision matrix or other item in it, and to add an existing one. Each item shows the slots it fills, linked to their steps. The steps are down the side, each with its status; choosing one shows it in the main area. The main area shows the step's purpose, an output card for each slot (filled: title, status and marking; empty: "Create warning order 1"), the items it uses, and one suggested next action.
 - **Opening an item** from a step uses the existing detail page and editors, with a breadcrumb back, for example "OPLAN Ironbridge › COA development › COA 2".
 - **Browse:** today's list, search and generic "New item", for everything else.
 
