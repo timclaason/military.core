@@ -1,0 +1,43 @@
+{
+  "name": "@military/api",
+  "version": "0.1.0",
+  "description": "The military.core API contract: request schemas, response types and the live editing protocol.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@military/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./protocol": {
+      "@military/source": "./src/protocol.ts",
+      "types": "./dist/protocol.d.ts",
+      "default": "./dist/protocol.js"
+    },
+    "./responses": {
+      "@military/source": "./src/responses.ts",
+      "types": "./dist/responses.d.ts",
+      "default": "./dist/responses.js"
+    },
+    "./schemas": {
+      "@military/source": "./src/schemas.ts",
+      "types": "./dist/schemas.d.ts",
+      "default": "./dist/schemas.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.test.ts"
+  ],
+  "dependencies": {
+    "@military/content": "^0.1.0",
+    "@military/domain": "^0.1.0",
+    "zod": "^4.6.7"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "name": "@military/content",
+  "version": "0.1.0",
+  "description": "Document, spreadsheet, map, course of action and decision matrix models on Yjs, with templates and a formula language.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@military/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./kinds": {
+      "@military/source": "./src/kinds.ts",
+      "types": "./dist/kinds.d.ts",
+      "default": "./dist/kinds.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.test.ts"
+  ],
+  "dependencies": {
+    "@military/domain": "^0.1.0",
+    "yjs": "^13.6.33"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "name": "military.core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev:server & npm run dev:web; wait",
+    "dev:server": "npm run dev -w @military/server",
+    "dev:web": "npm run dev -w @military/web",
+    "seed": "npm run seed -w @military/server",
+    "typecheck": "tsc -p packages/domain && tsc -p packages/content && tsc -p packages/api && tsc -p packages/client && tsc -p packages/core && tsc -p packages/fastify && tsc -p packages/react && tsc -p apps/server && tsc -p apps/web && tsc -p test",
+    "test": "vitest run",
+    "build": "npm run build -w @military/web",
+    "build:packages": "node scripts/build-packages.ts",
+    "check:packages": "node scripts/check-packages.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  },
+  "license": "Apache-2.0"
+}

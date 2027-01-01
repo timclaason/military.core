@@ -1,0 +1,36 @@
+{
+  "name": "@military/client",
+  "version": "0.1.0",
+  "description": "A client for the military.core API and live editing, for browsers and Node, with no UI framework.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@military/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.test.ts"
+  ],
+  "dependencies": {
+    "@military/api": "^0.1.0",
+    "@military/domain": "^0.1.0",
+    "y-protocols": "^1.0.7"
+  },
+  "peerDependencies": {
+    "yjs": "^13.6.33"
+  },
+  "devDependencies": {
+    "@military/core": "^0.1.0",
+    "@military/fastify": "^0.1.0",
+    "fastify": "^5.12.10"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

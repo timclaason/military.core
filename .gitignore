@@ -1,0 +1,30 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# Editors
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs
+*.log
+
+# Dependencies, build output and local data
+node_modules/
+dist/
+.data/
+# Stray embedded database from a run with DATA_DIR=rv-a
+rv-a/
+
+# Copied into each package by scripts/build-packages.ts
+packages/*/LICENSE
+packages/*/NOTICE

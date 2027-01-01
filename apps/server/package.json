@@ -1,0 +1,28 @@
+{
+  "name": "@military/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "AUTH_MODE=dev node --conditions=@military/source --watch src/main.ts",
+    "start": "node --conditions=@military/source src/main.ts",
+    "seed": "AUTH_MODE=dev node --conditions=@military/source src/seed.ts"
+  },
+  "dependencies": {
+    "@military/api": "^0.1.0",
+    "@military/content": "^0.1.0",
+    "@military/core": "^0.1.0",
+    "@military/domain": "^0.1.0",
+    "@military/fastify": "^0.1.0",
+    "fastify": "^5.12.10",
+    "yjs": "^13.6.33"
+  },
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "@types/ws": "^8.18.2",
+    "fflate": "^0.8.4",
+    "jose": "^6.3.1",
+    "lib0": "^0.2.121",
+    "ws": "^8.23.4"
+  }
+}

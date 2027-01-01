@@ -1,0 +1,74 @@
+{
+  "name": "@military/react",
+  "version": "0.1.0",
+  "description": "React editors for military.core documents, spreadsheets, maps, courses of action and decision matrices.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
+  "exports": {
+    ".": {
+      "@military/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./map": {
+      "@military/source": "./src/MapEditor.tsx",
+      "types": "./dist/MapEditor.d.ts",
+      "default": "./dist/MapEditor.js"
+    },
+    "./course-of-action": {
+      "@military/source": "./src/CoaEditor.tsx",
+      "types": "./dist/CoaEditor.d.ts",
+      "default": "./dist/CoaEditor.js"
+    },
+    "./styles.css": {
+      "@military/source": "./src/styles.css",
+      "default": "./dist/styles.css"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.test.ts"
+  ],
+  "dependencies": {
+    "@military/api": "^0.1.0",
+    "@military/client": "^0.1.0",
+    "@military/content": "^0.1.0",
+    "@military/domain": "^0.1.0",
+    "@tiptap/core": "^3.35.3",
+    "@tiptap/extension-collaboration": "^3.35.3",
+    "@tiptap/extension-collaboration-caret": "^3.35.3",
+    "@tiptap/extension-table": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/react": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
+    "@tiptap/y-tiptap": "^3.3.3",
+    "@tmcw/togeojson": "^7.1.4",
+    "milsymbol": "^3.0.7",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2"
+  },
+  "peerDependencies": {
+    "maplibre-gl": "^6.23.1",
+    "react": "^19.3.1",
+    "yjs": "^13.6.33"
+  },
+  "peerDependenciesMeta": {
+    "maplibre-gl": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/geojson": "^7946.0.16",
+    "@types/react": "^19.3.4",
+    "@types/topojson-client": "^3.1.5",
+    "@types/topojson-specification": "^1.0.5",
+    "maplibre-gl": "^6.23.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

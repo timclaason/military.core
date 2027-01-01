@@ -1,0 +1,36 @@
+{
+  "name": "@military/core",
+  "version": "0.1.0",
+  "description": "The military.core services: access checks, plan items, plans, reviews, comments, audit, exports, live editing and the database.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@military/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.test.ts"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@military/api": "^0.1.0",
+    "@military/content": "^0.1.0",
+    "@military/domain": "^0.1.0",
+    "docx": "^9.22.0",
+    "fflate": "^0.8.4",
+    "lib0": "^0.2.121",
+    "pg": "^8.23.1",
+    "yjs": "^13.6.33"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

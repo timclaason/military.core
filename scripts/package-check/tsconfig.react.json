@@ -1,0 +1,2 @@
+{ "compilerOptions": { "target": "ES2024", "module": "ESNext", "moduleResolution": "Bundler", "jsx": "react-jsx", "strict": true,
+  "noEmit": true, "skipLibCheck": false, "types": [], "lib": ["ES2024", "DOM", "DOM.Iterable"] }, "include": ["types/app.tsx"] }

@@ -1,0 +1,26 @@
+{
+  "name": "@military/domain",
+  "version": "0.1.0",
+  "description": "Military planning types: built-in item types, relationships, markings, planning processes and validation.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@military/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.test.ts"
+  ],
+  "dependencies": {
+    "mgrs": "^2.2.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

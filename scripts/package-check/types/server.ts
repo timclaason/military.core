@@ -1,0 +1,37 @@
+import type { Body, PlanObject, Review } from '@military/api';
+import { bodies } from '@military/api/schemas';
+import { type ApiClient, LiveClient, createClient } from '@military/client';
+import { type ArtifactKind, readCoa } from '@military/content';
+import { type Actor, type Db, objects, reviews } from '@military/core';
+import { type Marking, BUILT_IN_TYPES, canAccess } from '@military/domain';
+import { type MilitaryApiOptions, militaryApi } from '@military/fastify';
+import Fastify from 'fastify';
+import * as Y from 'yjs';
+
+// Request bodies are typed from the schemas; a wrong field is a compile error.
+const create: Body<'createObject'> = { workspaceId: 'w', type: 'unit', title: 'A', marking: { level: 'SECRET', caveats: [] } };
+// @ts-expect-error level must be one of the markings
+const bad: Body<'createObject'> = { workspaceId: 'w', type: 'unit', title: 'A', marking: { level: 'SEKRIT' } };
+void bad;
+void bodies.createObject.parse(create);
+
+export async function host(db: Db, actor: Actor): Promise<PlanObject> {
+  const app = Fastify();
+  const options: MilitaryApiOptions = { db, auth: { mode: 'dev' }, rateLimit: false };
+  await app.register(militaryApi, options);
+  const review: Review[] = await reviews.listReviews(db, actor, undefined as never, 'plan').catch(() => []) as Review[];
+  void review;
+  const item = await objects.getObject(db, actor, 'id');
+  const createdAt: Date = item.createdAt; // the service returns Dates; the wire type has strings
+  void createdAt;
+  return { ...item, createdAt: item.createdAt.toISOString(), updatedAt: item.updatedAt.toISOString() };
+}
+
+export async function script(client: ApiClient = createClient({ baseUrl: 'https://plans.example.org' })) {
+  const items = await client.request<PlanObject[]>('GET', '/objects?limit=10');
+  const live = new LiveClient({ client });
+  const kind: ArtifactKind = 'course_of_action';
+  const coa = readCoa(new Y.Doc());
+  const open: Marking = { level: 'UNCLASSIFIED', caveats: [] };
+  return { items, live, kind, steps: coa.steps.size, types: BUILT_IN_TYPES.length, ok: canAccess(open, open) };
+}
