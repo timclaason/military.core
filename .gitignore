@@ -21,6 +21,9 @@ Thumbs.db
 # Dependencies, build output and local data
 node_modules/
 dist/
+# Browser test results
+apps/web/test-results/
+apps/web/playwright-report/
 .data/
 # Stray embedded database from a run with DATA_DIR=rv-a
 rv-a/

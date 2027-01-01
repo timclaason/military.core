@@ -66,8 +66,11 @@ To adapt the terms for your organization (levels, item types, relationships, pla
 npm run typecheck
 npm test
 npm run build
+npm run test:browser     # the web app in Chromium; first run: npx playwright install chromium
 npm run check:packages   # needs the npm registry or its cache
 ```
+
+The browser tests start their own servers on new embedded databases: one on the sample exercise, one with a non-military vocabulary. They need ports 3210, 3211, 5210 and 5211 free.
 
 `test/boundaries.test.ts` fails if a package imports something its `package.json` does not declare, or depends on a layer below it. Tests use an embedded database. To run them against PostgreSQL, set `TEST_DATABASE_URL` to an empty database.
 

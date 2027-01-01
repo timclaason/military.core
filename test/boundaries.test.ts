@@ -56,7 +56,7 @@ function imports(file: string): string[] {
 describe.each(packages)('$name', ({ dir, name, deps, dev }) => {
   it('imports only what it declares', () => {
     const undeclared = sources(dir).flatMap((file) => {
-      const isTest = file.includes('/test/') || /vite\.config\.ts$/.test(file);
+      const isTest = file.includes('/test/') || file.includes('/e2e/') || /(vite|playwright)\.config\.ts$/.test(file);
       const allowed = new Set([name, ...deps, ...(isTest ? [...dev, ...rootDev] : []), ...(isTest || name === '@military/web' ? ['vitest', 'vite', '@vitejs/plugin-react'] : [])]);
       // Type-only packages such as @types/geojson are named by their module.
       for (const d of [...deps, ...dev]) if (d.startsWith('@types/')) allowed.add(d.slice('@types/'.length));
