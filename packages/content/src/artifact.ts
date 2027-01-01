@@ -1,3 +1,4 @@
+import { type Outline, paragraph } from '@military/domain';
 import * as Y from 'yjs';
 import { BODY, documentText, fillDocument, walk } from './document.ts';
 import { toDisplayer } from './formula.ts';
@@ -10,13 +11,11 @@ import type { ArtifactKind } from './kinds.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** Returns the starting content as a Yjs update, or undefined if the template is unknown. */
-export function initialContent(kind: ArtifactKind, template = 'blank'): Uint8Array | undefined {
+/** Returns the starting content as a Yjs update. Documents start with `outline`, such as a template's. */
+export function initialContent(kind: ArtifactKind, outline: Outline[] = [paragraph()]): Uint8Array {
   const doc = new Y.Doc();
-  if (kind === 'document') {
-    if (!fillDocument(doc, template)) return undefined;
-  } else {
-    if (template !== 'blank') return undefined;
+  if (kind === 'document') fillDocument(doc, outline);
+  else {
     if (kind === 'map') blankMap(doc);
     else if (kind === 'spreadsheet') blankSheet(doc);
     else if (kind === 'decision_matrix') blankMatrix(doc);

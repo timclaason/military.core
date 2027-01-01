@@ -1,5 +1,5 @@
 import type { UserName } from '@military/api';
-import { type Marking, type ObjectType, combineMarkings } from '@military/domain';
+import type { Marking, ObjectType, Vocabulary } from '@military/domain';
 import { type ReactNode, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { AdminPage, adminRights } from './Admin.tsx';
 import { AccountMenu, SessionEnded, SessionKeeper, SignInPage, takeSignInMessage } from './Account.tsx';
@@ -11,11 +11,10 @@ import { CreateObject, Detail } from './Detail.tsx';
 import { Inbox } from './Inbox.tsx';
 import { PlanHome, PlansPage } from './Plans.tsx';
 import { type AdminSection, type Route, useLocation } from './route.ts';
-import { LiveClient } from '@military/client';
-import { Banner, Mark, MilitaryProvider, type Plan, PlanContext, UnitSymbol, useLive } from '@military/react';
+import { LiveClient, loadVocabulary } from '@military/client';
+import { Banner, Mark, MilitaryProvider, type Plan, PlanContext, UnitSymbol, useLive, useVocabulary } from '@military/react';
 
 const PAGE = 500;
-const NONE: Marking = { level: 'UNCLASSIFIED', caveats: [] };
 
 export function App() {
   const settings = useLoad(() => request<AuthSettings>('GET', '/auth/config'), []);
@@ -86,12 +85,20 @@ function DevApp() {
 }
 
 function Session({ switcher }: { switcher: ReactNode }) {
+  // Levels, types and processes are the server's; nothing is shown until they are known.
+  const vocabulary = useLoad(() => loadVocabulary(client), []);
+  if (vocabulary.error) return <main className="notice" role="alert">Cannot load the server's terms: {vocabulary.error}</main>;
+  if (!vocabulary.data) return <main className="notice">Loading…</main>;
+  return <SessionView switcher={switcher} vocabulary={vocabulary.data} />;
+}
+
+function SessionView({ switcher, vocabulary }: { switcher: ReactNode; vocabulary: Vocabulary }) {
   const session = useLoad(
     async () => ({ me: await request<Me>('GET', '/me'), workspaces: await request<Workspace[]>('GET', '/workspaces') }),
     [],
   );
   const [location, go] = useLocation();
-  const [pageMarking, setMarking] = useState(NONE);
+  const [pageMarking, setMarking] = useState(vocabulary.lowestMarking);
   const [notices, setNotices] = useState<Marking[]>([]);
   const [live] = useState(() => new LiveClient({ client }));
   useEffect(() => {
@@ -104,7 +111,7 @@ function Session({ switcher }: { switcher: ReactNode }) {
       live.stop();
     };
   }, [live]);
-  const marking = combineMarkings([pageMarking, ...notices]);
+  const marking = vocabulary.combineMarkings([pageMarking, ...notices]);
   const list = session.data?.workspaces ?? [];
   const workspace = list.find((w) => w.id === location.workspace) ?? list.find((w) => w.kind === 'exercise') ?? list[0];
   // An address without a workspace keeps its page in the default workspace; one for another workspace does not.
@@ -116,8 +123,8 @@ function Session({ switcher }: { switcher: ReactNode }) {
   }, [admin, workspace, location.workspace, route, go]);
   // Administration shows no planning content, so the banner carries only what notices carry.
   useEffect(() => {
-    if (admin) setMarking(NONE);
-  }, [admin]);
+    if (admin) setMarking(vocabulary.lowestMarking);
+  }, [admin, vocabulary]);
   const rights = session.data && adminRights(session.data.me, list);
   const administers = rights && (rights.people || rights.workspaces || rights.caveats);
   const goAdmin = useCallback(
@@ -126,7 +133,7 @@ function Session({ switcher }: { switcher: ReactNode }) {
   );
 
   return (
-    <MilitaryProvider client={client} live={live}>
+    <MilitaryProvider client={client} vocabulary={vocabulary} live={live}>
       <Banner marking={marking} />
       <header className="top">
         <h1>military.core</h1>
@@ -205,9 +212,10 @@ function Workbench({ me, workspace, route, go, onMarking }: {
     [route, go],
   );
   // The marking of what the open page shows beyond the workspace list.
-  const [detail, setDetail] = useState(NONE);
+  const vocabulary = useVocabulary();
+  const [detail, setDetail] = useState(vocabulary.lowestMarking);
   const routeKey = JSON.stringify(route);
-  useEffect(() => setDetail(NONE), [routeKey]);
+  useEffect(() => setDetail(vocabulary.lowestMarking), [routeKey, vocabulary]);
   const types = useLoad(() => request<ObjectType[]>('GET', `/workspaces/${workspace.id}/types`), [workspace.id]);
   const all = useLoad(() => request<PlanObject[]>('GET', `/objects?workspaceId=${workspace.id}&limit=${PAGE}`), [workspace.id]);
   const found = useLoad(
@@ -254,7 +262,7 @@ function Workbench({ me, workspace, route, go, onMarking }: {
     return { types: typeList ?? [], objects, want, select: setSelected, find: (id) => byId.get(id) ?? extra.get(id) };
   }, [objects, typeList, extra, want, setSelected]);
   const visible = q ? (found.data ?? []) : objects;
-  const page = combineMarkings([...objects.map((o) => o.marking), ...[...extra.values()].flatMap((o) => (o ? [o.marking] : [])), detail]);
+  const page = vocabulary.combineMarkings([...objects.map((o) => o.marking), ...[...extra.values()].flatMap((o) => (o ? [o.marking] : [])), detail]);
   const pageKey = JSON.stringify(page);
   useEffect(() => onMarking(JSON.parse(pageKey) as Marking), [pageKey, onMarking]);
 

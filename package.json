@@ -15,6 +15,7 @@
     "dev:server": "npm run dev -w @military/server",
     "dev:web": "npm run dev -w @military/web",
     "seed": "npm run seed -w @military/server",
+    "vocabulary": "npm run -s vocabulary -w @military/server --",
     "typecheck": "tsc -p packages/domain && tsc -p packages/content && tsc -p packages/api && tsc -p packages/client && tsc -p packages/core && tsc -p packages/fastify && tsc -p packages/react && tsc -p apps/server && tsc -p apps/web && tsc -p test",
     "test": "vitest run",
     "build": "npm run build -w @military/web",

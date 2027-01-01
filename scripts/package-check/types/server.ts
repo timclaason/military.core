@@ -3,15 +3,15 @@ import { bodies } from '@military/api/schemas';
 import { type ApiClient, LiveClient, createClient } from '@military/client';
 import { type ArtifactKind, readCoa } from '@military/content';
 import { type Actor, type Db, objects, reviews } from '@military/core';
-import { type Marking, BUILT_IN_TYPES, canAccess } from '@military/domain';
+import { type Marking, type VocabularyDef, MILITARY, defineVocabulary } from '@military/domain';
 import { type MilitaryApiOptions, militaryApi } from '@military/fastify';
 import Fastify from 'fastify';
 import * as Y from 'yjs';
 
 // Request bodies are typed from the schemas; a wrong field is a compile error.
 const create: Body<'createObject'> = { workspaceId: 'w', type: 'unit', title: 'A', marking: { level: 'SECRET', caveats: [] } };
-// @ts-expect-error level must be one of the markings
-const bad: Body<'createObject'> = { workspaceId: 'w', type: 'unit', title: 'A', marking: { level: 'SEKRIT' } };
+// @ts-expect-error a title is text
+const bad: Body<'createObject'> = { workspaceId: 'w', type: 'unit', title: 1, marking: { level: 'SECRET' } };
 void bad;
 void bodies.createObject.parse(create);
 
@@ -33,5 +33,8 @@ export async function script(client: ApiClient = createClient({ baseUrl: 'https:
   const kind: ArtifactKind = 'course_of_action';
   const coa = readCoa(new Y.Doc());
   const open: Marking = { level: 'UNCLASSIFIED', caveats: [] };
-  return { items, live, kind, steps: coa.steps.size, types: BUILT_IN_TYPES.length, ok: canAccess(open, open) };
+  // A vocabulary of one's own, starting from the military one.
+  const terms: VocabularyDef = { ...MILITARY.toJSON(), levels: [{ name: 'OPEN', background: '#fff', color: '#000' }] };
+  const vocabulary = defineVocabulary(terms);
+  return { items, live, kind, steps: coa.steps.size, types: MILITARY.types.length, ok: vocabulary.canAccess(open, open) };
 }

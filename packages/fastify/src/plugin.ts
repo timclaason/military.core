@@ -6,20 +6,18 @@ import {
   type ParsedParams,
   type ParsedQuery,
   type AuthSettings,
-  type DocumentTemplate,
   type LiveTicket,
   type MapSettings,
   type Ok,
   type SessionsEnded,
   type TileSource,
+  type Vocabulary,
   API_PREFIX,
   MAX_FRAME,
   bodies,
   params,
   queries,
 } from '@military/api';
-import { DOCUMENT_TEMPLATES } from '@military/content';
-import { RELATIONSHIP_KINDS } from '@military/domain';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
@@ -28,6 +26,7 @@ import {
   type Live,
   ApiError,
   admin,
+  requireDefinedTerms,
   artifacts,
   audit,
   auditLog,
@@ -50,6 +49,7 @@ import { type AuthConfig, type Authenticated, createAuthenticator } from './auth
 import { discover, registerSignIn } from './signin.ts';
 
 export interface MilitaryApiOptions {
+  /** Its vocabulary, given to `connect`, sets the terms the API uses. */
   db: Db;
   auth: AuthConfig;
   /**
@@ -61,6 +61,11 @@ export interface MilitaryApiOptions {
   tiles?: TileSource | undefined;
   /** Requests each client may make in a minute, or false to leave rate limiting to you. Default 600. */
   rateLimit?: { max: number } | false | undefined;
+  /**
+   * Refuse to start if the database holds a level, workspace kind or relationship kind that the vocabulary lacks.
+   * Default true; see `undefinedTerms` in @military/core. Run migrations first.
+   */
+  checkTerms?: boolean | undefined;
 }
 
 /**
@@ -76,6 +81,7 @@ export interface MilitaryApiOptions {
 export const militaryApi: FastifyPluginAsync<MilitaryApiOptions> = async (app, options) => {
   if (app.prefix) throw new Error(`Register militaryApi without a prefix (it was given ${app.prefix})`);
   const { db } = options;
+  if (options.checkTerms !== false) await requireDefinedTerms(db);
   const live = options.live ?? createLive(db, app.log);
   // Rooms are saved before connections are cut.
   if (!options.live) app.addHook('preClose', () => live.close());
@@ -489,7 +495,6 @@ export const militaryApi: FastifyPluginAsync<MilitaryApiOptions> = async (app, o
         async (request) => reviewed(request, await reviews.withdraw(db, actorOf(request), live, request.params.id, request.body)),
       );
 
-      api.get('/relationship-kinds', async () => RELATIONSHIP_KINDS);
       api.get<{ Params: ParsedParams<'id'> }>('/objects/:id/relationships', { schema: { params: params.id } }, (request) =>
         relationships.listRelationships(db, actorOf(request), request.params.id),
       );
@@ -514,7 +519,10 @@ export const militaryApi: FastifyPluginAsync<MilitaryApiOptions> = async (app, o
       api.post('/live/ticket', async (request) => ({ ticket: live.issueTicket(actorOf(request), sessionOf(request)?.hash) }) satisfies LiveTicket);
 
       api.get('/map-settings', async (): Promise<MapSettings> => ({ tiles: options.tiles ?? null }));
-      api.get('/document-templates', async (): Promise<DocumentTemplate[]> => DOCUMENT_TEMPLATES.map(({ key, label }) => ({ key, label })));
+      api.get('/vocabulary', { schema: { description: "The installation's levels, item types, relationships, processes, workspace kinds and templates" } }, async (request): Promise<Vocabulary> => {
+        actorOf(request);
+        return db.vocabulary.toJSON();
+      });
       api.post<{ Body: ParsedBody<'artifact'> }>(
         '/artifacts',
         { schema: { body: bodies.artifact, description: 'Creates a document, spreadsheet or map from a template or a copy' } },

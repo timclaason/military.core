@@ -1,4 +1,5 @@
 import { createClient, LiveClient } from '@military/client';
+import { MILITARY } from '@military/domain';
 import { DocumentEditor, MilitaryProvider, type PendingComment, useChannel } from '@military/react';
 import { lazy, Suspense } from 'react';
 
@@ -19,7 +20,7 @@ function Editor({ id, kind }: { id: string; kind: 'document' | 'map' }) {
 
 const client = createClient();
 export const App = () => (
-  <MilitaryProvider client={client} live={new LiveClient({ client })}>
+  <MilitaryProvider client={client} vocabulary={MILITARY} live={new LiveClient({ client })}>
     <Editor id="x" kind="document" />
   </MilitaryProvider>
 );

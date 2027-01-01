@@ -6,12 +6,11 @@ import { ARTIFACT_KINDS } from '@military/content/kinds';
 import {
   CAVEAT_NAME,
   FIELD_KINDS,
-  LEVELS,
+  LEVEL_NAME,
   OPINIONS,
   PLAN_ROLES,
   STEP_ACTION_KINDS,
   STEP_STATUSES,
-  WORKSPACE_KINDS,
   WORKSPACE_ROLES,
 } from '@military/domain';
 import { z } from 'zod';
@@ -25,7 +24,8 @@ const reason = z.string().trim().min(1).max(1000);
 const limit = z.coerce.number().int().min(1).max(500).default(100);
 
 export const marking = z.object({
-  level: z.enum(LEVELS),
+  // Which levels exist depends on the server's vocabulary, so the server checks the name.
+  level: z.string().trim().regex(LEVEL_NAME, 'Not a level name'),
   caveats: z
     .array(z.string().trim().toUpperCase().regex(CAVEAT_NAME))
     .max(20)
@@ -120,7 +120,7 @@ export const bodies = {
   reasoned: z.object({ reason }),
   caveat: z.object({ name: z.string().max(80), description: z.string().max(500).default('') }),
   disabled: z.object({ disabled: z.boolean(), reason }),
-  workspace: z.object({ name, kind: z.enum(WORKSPACE_KINDS), parentId: id.optional() }),
+  workspace: z.object({ name, kind: key, parentId: id.optional() }),
   member: z.object({ subject: name, role: z.enum(WORKSPACE_ROLES).nullable() }),
   settings: z.object({ allowSelfApproval: z.boolean() }),
   type: z.object({ label: name, fields, expectedVersion: z.number().int().min(0) }),

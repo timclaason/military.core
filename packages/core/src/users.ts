@@ -47,7 +47,7 @@ export async function userForIdentity(
   const email = typeof claims.email === 'string' ? claims.email : null;
   // The first administrator holds both system roles and their configured access when first created.
   const first = claims.sub === bootstrap.subject;
-  const access = first && bootstrap.access ? bootstrap.access : { level: 'UNCLASSIFIED', caveats: [] };
+  const access = first && bootstrap.access ? bootstrap.access : { level: db.vocabulary.lowestMarking.level, caveats: [] };
   if (first && access.caveats.length > 0) {
     await db.query('insert into caveats (name) select unnest($1::text[]) on conflict do nothing', [access.caveats]);
   }

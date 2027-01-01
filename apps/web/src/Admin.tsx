@@ -1,13 +1,16 @@
-import { LEVELS, type Level, WORKSPACE_KINDS, WORKSPACE_ROLES } from '@military/domain';
+import { type Level, WORKSPACE_ROLES } from '@military/domain';
 import { type FormEvent, type ReactNode, useDeferredValue, useEffect, useState } from 'react';
 import type { UserName, Workspace } from '@military/api';
-import { Mark } from '@military/react';
+import { Mark, useVocabulary } from '@military/react';
 import { type AdminPerson, type AdminWorkspace, type Caveat, type Me, type Member, request, useLoad } from './api.ts';
 import type { AdminSection } from './route.ts';
 import { AuditPage } from './AuditLog.tsx';
 import { TypesPage } from './Types.tsx';
 
-const kindLabel = (kind: string) => kind.replace('_', ' ');
+/** A workspace kind's label from the vocabulary; a kind it lacks is shown by its key. */
+function KindLabel({ kind }: { kind: string }) {
+  return <>{useVocabulary().workspaceKind(kind)?.label ?? kind.replace(/_/g, ' ')}</>;
+}
 
 export interface AdminRights {
   people: boolean;
@@ -216,7 +219,8 @@ function ClearanceForm({ me, person, caveats, onChanged }: { me: Me; person: Adm
   const [reason, setReason] = useState('');
   const { error, busy, run } = useAction();
   // No one grants what they lack, but anyone can keep or take away what the person already has.
-  const top = Math.max(LEVELS.indexOf(me.level), LEVELS.indexOf(person.level));
+  const { levelNames } = useVocabulary();
+  const top = Math.max(levelNames.indexOf(me.level), levelNames.indexOf(person.level));
   const names = [...new Set([...caveats.map((c) => c.name), ...person.caveats])].sort();
   const describe = new Map(caveats.map((c) => [c.name, c.description]));
   const changed = level !== person.level || [...held].sort().join() !== [...person.caveats].sort().join();
@@ -230,7 +234,7 @@ function ClearanceForm({ me, person, caveats, onChanged }: { me: Me; person: Adm
       <div className="field">
         <label htmlFor="clearance-level">Level</label>
         <select id="clearance-level" value={level} onChange={(e) => setLevel(e.target.value as Level)}>
-          {LEVELS.slice(0, top + 1).map((l) => <option key={l}>{l}</option>)}
+          {levelNames.slice(0, top + 1).map((l) => <option key={l}>{l}</option>)}
         </select>
       </div>
       <fieldset className="plain field">
@@ -368,7 +372,7 @@ function Workspaces({ me, selected, onSelect, onChanged }: {
         {rows.map((w) => (
           <li key={w.id}>
             <button type="button" className="item" aria-current={w.id === selected ? 'true' : undefined} onClick={() => onSelect(w.id)}>
-              <span>{w.name}<span className="admin-sub">{kindLabel(w.kind)} · {w.members} {w.members === 1 ? 'member' : 'members'}</span></span>
+              <span>{w.name}<span className="admin-sub"><KindLabel kind={w.kind} /> · {w.members} {w.members === 1 ? 'member' : 'members'}</span></span>
               {w.role === null && <span className="badge">Not a member</span>}
             </button>
             {tree(w.id)}
@@ -402,7 +406,11 @@ function Workspaces({ me, selected, onSelect, onChanged }: {
 
 function CreateWorkspace({ parent, onDone }: { parent: AdminWorkspace | undefined; onDone: (id?: string) => void }) {
   const [name, setName] = useState('');
-  const [kind, setKind] = useState<string>(parent ? 'planning_team' : 'organization');
+  const { workspaceKinds } = useVocabulary();
+  const [kind, setKind] = useState(() => {
+    const preferred = parent ? 'planning_team' : 'organization';
+    return workspaceKinds.some((k) => k.key === preferred) ? preferred : workspaceKinds[0]!.key;
+  });
   const { error, busy, run } = useAction();
   return (
     <form
@@ -424,7 +432,7 @@ function CreateWorkspace({ parent, onDone }: { parent: AdminWorkspace | undefine
       <div className="field">
         <label htmlFor="ws-kind">Kind</label>
         <select id="ws-kind" value={kind} onChange={(e) => setKind(e.target.value)}>
-          {WORKSPACE_KINDS.map((k) => <option key={k} value={k}>{kindLabel(k)}</option>)}
+          {workspaceKinds.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}
         </select>
       </div>
       <p className="muted">You become its first admin.</p>
@@ -449,7 +457,7 @@ function WorkspacePanel({ me, workspace, onChanged, onSelect }: {
     <section className="admin-detail" aria-labelledby="workspace-heading">
       <div className="page-head">
         <h2 id="workspace-heading">{workspace.name}</h2>
-        <span className="muted">{kindLabel(workspace.kind)}</span>
+        <span className="muted"><KindLabel kind={workspace.kind} /></span>
       </div>
       {isAdmin ? (
         <>

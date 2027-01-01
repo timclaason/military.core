@@ -1,5 +1,5 @@
 /** People, their access and the list of caveats. See "Who administers what" in docs/sign-in-and-admin.md. */
-import { type Level, CAVEAT_NAME, LEVELS, canAccess } from '@military/domain';
+import { type Level, CAVEAT_NAME } from '@military/domain';
 import { type Actor, type Role, requireSystemAdmin } from './access.ts';
 import { audit } from './audit.ts';
 import type { Db, Queryable } from './db.ts';
@@ -93,8 +93,10 @@ export async function setClearance(db: Db, actor: Actor, userId: string, input: 
   const caveats = [...new Set(input.caveats)].sort();
   await db.tx(async (tx) => {
     const current = await target(tx, actor, userId);
-    const raised = LEVELS.indexOf(input.level) > LEVELS.indexOf(current.level);
-    if (raised && !canAccess(actor, { level: input.level, caveats: [] })) throw forbidden('You cannot grant a level above your own');
+    const { levelNames } = db.vocabulary;
+    if (!db.vocabulary.isLevel(input.level)) throw invalid(`"${input.level}" is not a level`);
+    const raised = levelNames.indexOf(input.level) > levelNames.indexOf(current.level);
+    if (raised && !db.vocabulary.canAccess(actor, { level: input.level, caveats: [] })) throw forbidden('You cannot grant a level above your own');
     const added = caveats.filter((c) => !current.caveats.includes(c));
     const lacking = added.filter((c) => !actor.caveats.includes(c));
     if (lacking.length > 0) throw forbidden(`You cannot grant a caveat you do not hold: ${lacking.join(', ')}`);

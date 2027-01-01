@@ -1,17 +1,30 @@
-import { type FieldDef, type Level, type Marking, type ObjectData, LEVELS, formatField, formatMarking } from '@military/domain';
+import { type FieldDef, type Level, type Marking, type ObjectData, type Vocabulary, formatField, formatMarking } from '@military/domain';
 import ms from 'milsymbol';
+import type { CSSProperties } from 'react';
+import { useVocabulary } from './context.tsx';
 
-const levelClass = (level: Level) => `level-${level.toLowerCase().replace(' ', '-')}`;
+/** A level the vocabulary lacks is shown in neutral colours. */
+const UNKNOWN = { background: '#595959', color: '#fff' };
 
-export const Mark = ({ marking }: { marking: Marking }) => (
-  <span className={`mark ${levelClass(marking.level)}`}>{formatMarking(marking)}</span>
-);
+/** The level's colours from the vocabulary, and a class such as `level-top-secret` for styling of your own. */
+function levelLook(vocabulary: Vocabulary, level: Level): { className: string; style: CSSProperties } {
+  const { background, color } = vocabulary.level(level) ?? UNKNOWN;
+  return { className: `level-${level.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, style: { background, color } };
+}
 
-export const Banner = ({ marking }: { marking: Marking }) => (
-  <div className={`banner ${levelClass(marking.level)}`} role="note" aria-label="Highest marking on this page">
-    {formatMarking(marking)}
-  </div>
-);
+export function Mark({ marking }: { marking: Marking }) {
+  const { className, style } = levelLook(useVocabulary(), marking.level);
+  return <span className={`mark ${className}`} style={style}>{formatMarking(marking)}</span>;
+}
+
+export function Banner({ marking }: { marking: Marking }) {
+  const { className, style } = levelLook(useVocabulary(), marking.level);
+  return (
+    <div className={`banner ${className}`} style={style} role="note" aria-label="Highest marking on this page">
+      {formatMarking(marking)}
+    </div>
+  );
+}
 
 /** Draws a MIL-STD-2525 symbol. `anchor` is the pixel that belongs on the unit's position. */
 export function symbolFor(code: unknown, size: number): { url: string; anchor: { x: number; y: number } } | undefined {
@@ -26,7 +39,7 @@ export function UnitSymbol({ code, size = 22 }: { code: unknown; size?: number }
 }
 
 export function MarkingInput({ value, onChange, holder }: { value: Marking; onChange: (m: Marking) => void; holder: Marking }) {
-  const allowed = LEVELS.slice(0, LEVELS.indexOf(holder.level) + 1);
+  const allowed = useVocabulary().levelsUpTo(holder.level);
   return (
     <fieldset className="marking">
       <legend>Marking</legend>

@@ -1,7 +1,7 @@
 /** Reads the server's settings from environment variables. See .env.example. */
 import { readFileSync } from 'node:fs';
 import { type TileSource } from '@military/api';
-import { type Level, type Marking, CAVEAT_NAME, LEVELS } from '@military/domain';
+import { type Marking, type Vocabulary, type VocabularyDef, CAVEAT_NAME, MILITARY, defineVocabulary } from '@military/domain';
 import { type AuthConfig, isLoopback } from '@military/fastify';
 
 function positive(value: string | undefined, fallback: number, name: string): number {
@@ -11,7 +11,23 @@ function positive(value: string | undefined, fallback: number, name: string): nu
   return n;
 }
 
-export function authConfigFromEnv(env: NodeJS.ProcessEnv): AuthConfig {
+/**
+ * The terms to use: MILITARY, or the JSON file named by VOCABULARY_FILE. Write one by starting from the military
+ * vocabulary (see docs/vocabulary.md): `npm run -s vocabulary > vocabulary.json`.
+ */
+export function vocabularyFromEnv(env: NodeJS.ProcessEnv): Vocabulary {
+  const file = env.VOCABULARY_FILE;
+  if (!file) return MILITARY;
+  let def: VocabularyDef;
+  try {
+    def = JSON.parse(readFileSync(file, 'utf8')) as VocabularyDef;
+  } catch (error) {
+    throw new Error(`VOCABULARY_FILE could not be read as JSON: ${(error as Error).message}`);
+  }
+  return defineVocabulary(def);
+}
+
+export function authConfigFromEnv(env: NodeJS.ProcessEnv, vocabulary: Vocabulary = MILITARY): AuthConfig {
   if (env.AUTH_MODE === 'dev') {
     if (env.NODE_ENV === 'production') throw new Error('AUTH_MODE=dev is not allowed when NODE_ENV=production');
     return { mode: 'dev' };
@@ -37,7 +53,7 @@ export function authConfigFromEnv(env: NodeJS.ProcessEnv): AuthConfig {
     audience: env.OIDC_AUDIENCE || clientId,
     jwksUri: env.OIDC_JWKS_URI || undefined,
     bootstrapAdmin: env.BOOTSTRAP_ADMIN_SUBJECT || undefined,
-    bootstrapAccess: env.BOOTSTRAP_ADMIN_ACCESS ? parseMarking(env.BOOTSTRAP_ADMIN_ACCESS, 'BOOTSTRAP_ADMIN_ACCESS') : undefined,
+    bootstrapAccess: env.BOOTSTRAP_ADMIN_ACCESS ? parseMarking(env.BOOTSTRAP_ADMIN_ACCESS, 'BOOTSTRAP_ADMIN_ACCESS', vocabulary) : undefined,
     session: {
       idleMinutes: positive(env.SESSION_IDLE_MINUTES, 15, 'SESSION_IDLE_MINUTES'),
       maxHours: positive(env.SESSION_MAX_HOURS, 12, 'SESSION_MAX_HOURS'),
@@ -47,11 +63,11 @@ export function authConfigFromEnv(env: NodeJS.ProcessEnv): AuthConfig {
 }
 
 /** Reads a marking written as LEVEL//CAVEAT//CAVEAT, such as SECRET//NOFORN. */
-export function parseMarking(text: string, name: string): Marking {
-  const [level, ...caveats] = text.split('//').map((part) => part.trim());
-  if (!LEVELS.includes(level as Level)) throw new Error(`${name} must start with one of ${LEVELS.join(', ')}`);
+export function parseMarking(text: string, name: string, vocabulary: Vocabulary = MILITARY): Marking {
+  const [level = '', ...caveats] = text.split('//').map((part) => part.trim());
+  if (!vocabulary.isLevel(level)) throw new Error(`${name} must start with one of ${vocabulary.levelNames.join(', ')}`);
   for (const c of caveats) if (!CAVEAT_NAME.test(c)) throw new Error(`${name} has a caveat that is not valid: ${c}`);
-  return { level: level as Level, caveats };
+  return { level, caveats };
 }
 
 export function tilesFromEnv(env: NodeJS.ProcessEnv): TileSource | undefined {

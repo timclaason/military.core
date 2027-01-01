@@ -3,9 +3,6 @@ import {
   type Level,
   type Marking,
   type ObjectData,
-  combineMarkings,
-  isDowngrade,
-  levelsUpTo,
   validateData,
 } from '@military/domain';
 import { type Actor, requireMarkingAccess, requireRole, visible } from './access.ts';
@@ -47,7 +44,7 @@ export type PlanObject = ReturnType<typeof toObject>;
 export async function getObject(db: Queryable, actor: Actor, id: string, lock = false): Promise<PlanObject> {
   const params: unknown[] = [id];
   const { rows } = await db.query<ObjectRow>(
-    `select ${OBJECT_COLUMNS} from objects o where o.id = $1 and ${visible(actor, 'o', params)} ${lock ? 'for update of o' : ''}`,
+    `select ${OBJECT_COLUMNS} from objects o where o.id = $1 and ${visible(db, actor, 'o', params)} ${lock ? 'for update of o' : ''}`,
     params,
   );
   if (!rows[0]) throw notFound('Object');
@@ -60,7 +57,7 @@ export async function listObjects(
   filter: { workspaceId?: string | undefined; type?: string | undefined; q?: string | undefined; limit: number; offset: number },
 ): Promise<PlanObject[]> {
   const params: unknown[] = [];
-  const where = [visible(actor, 'o', params)];
+  const where = [visible(db, actor, 'o', params)];
   const add = (sql: (n: number) => string, value: unknown) => where.push(sql(params.push(value)));
   if (filter.workspaceId) add((n) => `o.workspace_id = $${n}`, filter.workspaceId);
   if (filter.type) add((n) => `o.type_key = $${n}`, filter.type);
@@ -113,7 +110,7 @@ export const createObject = (db: Db, actor: Actor, input: NewObject): Promise<Pl
 /** `content` applies to documents and spreadsheets, which start blank without it. */
 export async function createObjectIn(tx: Queryable, actor: Actor, input: NewObject, content?: Uint8Array): Promise<PlanObject> {
   await requireRole(tx, actor, input.workspaceId, 'editor');
-  requireMarkingAccess(actor, input.marking);
+  requireMarkingAccess(tx, actor, input.marking);
   if (input.process !== undefined && input.type !== 'plan') throw invalid('Only plans follow a planning process');
   const data = await validated(tx, input.workspaceId, input.type, input.data);
   const { rows } = await tx.query<ObjectRow>(
@@ -193,8 +190,8 @@ export async function updateObject(
   return db.tx(async (tx) => {
     const current = await lockForEdit(tx, actor, id, input.expectedRevision);
     const marking = input.marking ?? current.marking;
-    requireMarkingAccess(actor, marking);
-    const downgrade = isDowngrade(current.marking, marking);
+    requireMarkingAccess(tx, actor, marking);
+    const downgrade = tx.vocabulary.isDowngrade(current.marking, marking);
     if (downgrade) {
       await requireRole(tx, actor, current.workspaceId, 'admin');
       if (!input.note) throw invalid('Lowering a marking needs a note giving the reason');
@@ -239,7 +236,7 @@ export async function listRevisions(db: Queryable, actor: Actor, id: string, rev
      where r.object_id = $1 and r.level = any($2::text[]) and r.caveats <@ $3::text[]
        and ($4::int is null or r.revision = $4::int)
      order by r.revision desc`,
-    [id, levelsUpTo(actor.level), actor.caveats, revision ?? null],
+    [id, db.vocabulary.levelsUpTo(actor.level), actor.caveats, revision ?? null],
   );
   return rows.map((r) => ({
     revision: r.revision,
@@ -266,7 +263,7 @@ export async function restoreRevision(
       title: old.title,
       data: await validated(tx, current.workspaceId, current.type, old.data),
       // Restored content must not end up under a lower marking than it had.
-      marking: combineMarkings([current.marking, old.marking]),
+      marking: tx.vocabulary.combineMarkings([current.marking, old.marking]),
     };
     return saveRevision(tx, actor, current, next, 'object.restored', `Restored revision ${input.revision}`);
   });

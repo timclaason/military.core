@@ -17,6 +17,8 @@ live.close(sheet);
 live.stop();
 ```
 
+`loadVocabulary(client)` fetches the server's levels, item types, relationships and processes, with lookups such as `canAccess`.
+
 Credentials can be the browser's session cookie (the default), a bearer token, or a development user. Refusals throw `RequestError`, with the server's problems per field. Yjs is a peer dependency.
 
 Part of military.core, an open source foundation for military planning applications. Licensed under the Apache License 2.0.

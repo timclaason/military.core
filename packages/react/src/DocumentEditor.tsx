@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react';
 import type { PlanView } from '@military/api';
 import type { Channel } from '@military/client';
 import type { PendingComment } from './comments.ts';
-import { useClient, useLive, useLoad } from './context.tsx';
+import { useClient, useLive, useLoad, useVocabulary } from './context.tsx';
 import { ValuePicker } from './Picker.tsx';
 import { UNAVAILABLE, fieldText, fieldsOf, usePlan } from './plan.ts';
 
@@ -18,12 +18,13 @@ import { UNAVAILABLE, fieldText, fieldsOf, usePlan } from './plan.ts';
 function ReferenceView({ node, selected }: NodeViewProps) {
   const { objectId, field } = node.attrs as { objectId: string; field: string };
   const plan = usePlan([objectId]);
+  const vocabulary = useVocabulary();
   const object = plan.find(objectId);
   return (
     <NodeViewWrapper as="span" className={selected ? 'ref selected' : 'ref'}>
       {object ? (
         <button type="button" title={`${object.title} (${formatMarking(object.marking)})`} onClick={() => plan.select(object.id)}>
-          {fieldText(plan, object, field) || 'Not set'}
+          {fieldText(vocabulary, plan, object, field) || 'Not set'}
         </button>
       ) : object === null ? UNAVAILABLE : '…'}
     </NodeViewWrapper>
@@ -43,6 +44,7 @@ function usePlanContents(planId: string): PlanView | null | undefined {
 function PlanTableView({ node, selected }: NodeViewProps) {
   const { typeKey, columns, planId } = node.attrs as { typeKey: string; columns: string; planId: string };
   const plan = usePlan();
+  const vocabulary = useVocabulary();
   const contents = usePlanContents(planId);
   const type = plan.types.find((t) => t.key === typeKey);
   const keys = columns.split(',').filter(Boolean);
@@ -71,7 +73,7 @@ function PlanTableView({ node, selected }: NodeViewProps) {
             {objects.map((o) => (
               <tr key={o.id}>
                 <td><button type="button" className="link" onClick={() => plan.select(o.id)}>{o.title}</button></td>
-                {keys.map((k) => <td key={k}>{fieldText(plan, o, k)}</td>)}
+                {keys.map((k) => <td key={k}>{fieldText(vocabulary, plan, o, k)}</td>)}
                 <td>{formatMarking(o.marking)}</td>
               </tr>
             ))}
@@ -86,6 +88,7 @@ function PlanTableView({ node, selected }: NodeViewProps) {
 function SlotValueView({ node, selected }: NodeViewProps) {
   const { slot, field, planId } = node.attrs as { slot: string; field: string; planId: string };
   const plan = usePlan();
+  const vocabulary = useVocabulary();
   const contents = usePlanContents(planId);
   const item = contents?.outputs.find((o) => o.slot === slot)?.object;
   const label = (contents && findSlot(contents.process, slot)?.label.toLowerCase()) ?? slot;
@@ -94,7 +97,7 @@ function SlotValueView({ node, selected }: NodeViewProps) {
     <NodeViewWrapper className={selected ? 'slot-value selected' : 'slot-value'} contentEditable={false}>
       {contents === undefined ? '…' : contents === null ? UNAVAILABLE : item ? (
         <>
-          <p>{fieldText(plan, item, field) || <span className="muted">{`The ${fieldLabel ?? field} of ${item.title} is not filled in yet.`}</span>}</p>
+          <p>{fieldText(vocabulary, plan, item, field) || <span className="muted">{`The ${fieldLabel ?? field} of ${item.title} is not filled in yet.`}</span>}</p>
           <p className="muted">From the {label}, <button type="button" className="link" onClick={() => plan.select(item.id)}>{item.title}</button>. Shown live.</p>
         </>
       ) : <p className="muted">Appears here once the plan has a {label}.</p>}
@@ -165,13 +168,14 @@ function removeComment(editor: Editor, anchor: string): void {
 
 function TablePicker({ onPick, onCancel }: { onPick: (typeKey: string, columns: string) => void; onCancel: () => void }) {
   const plan = usePlan();
-  const [typeKey, setTypeKey] = useState('task');
+  const listable = plan.types.filter((t) => !isArtifact(t.key));
+  const [typeKey, setTypeKey] = useState(() => (listable.some((t) => t.key === 'task') ? 'task' : listable[0]?.key ?? ''));
   const [columns, setColumns] = useState<string[]>([]);
   return (
     <form className="picker" onSubmit={(e) => { e.preventDefault(); onPick(typeKey, columns.join(',')); }}>
       <label htmlFor="table-type">List every</label>
       <select id="table-type" autoFocus value={typeKey} onChange={(e) => { setTypeKey(e.target.value); setColumns([]); }}>
-        {plan.types.filter((t) => !isArtifact(t.key)).map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+        {listable.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
       </select>
       {fieldsOf(plan, typeKey).filter((f) => !f.retired).map((f) => (
         <label key={f.key} className="inline">

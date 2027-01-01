@@ -2,17 +2,18 @@ import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { buildApp } from './app.ts';
 import { connect, migrate } from '@military/core';
-import { authConfigFromEnv, tilesFromEnv } from './config.ts';
+import { authConfigFromEnv, tilesFromEnv, vocabularyFromEnv } from './config.ts';
 
 const env = process.env;
-const auth = authConfigFromEnv(env);
+const vocabulary = vocabularyFromEnv(env);
+const auth = authConfigFromEnv(env, vocabulary);
 const directory = env.DATA_DIR ?? new URL('../../../.data/pg', import.meta.url).pathname;
 if (!env.DATABASE_URL) {
   if (auth.mode !== 'dev') throw new Error('Set DATABASE_URL (the embedded database is for local development only)');
   await mkdir(directory, { recursive: true });
 }
 
-const db = await connect({ url: env.DATABASE_URL, directory });
+const db = await connect({ url: env.DATABASE_URL, directory, vocabulary });
 await migrate(db);
 const tiles = tilesFromEnv(env);
 // With single sign-on the server also serves the web app, so the session cookie reaches the API. In development,

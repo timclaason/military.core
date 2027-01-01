@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "AUTH_MODE=dev node --conditions=@military/source --watch src/main.ts",
     "start": "node --conditions=@military/source src/main.ts",
-    "seed": "AUTH_MODE=dev node --conditions=@military/source src/seed.ts"
+    "seed": "AUTH_MODE=dev node --conditions=@military/source src/seed.ts",
+    "vocabulary": "node --conditions=@military/source src/vocabulary.ts"
   },
   "dependencies": {
     "@military/api": "^0.1.0",

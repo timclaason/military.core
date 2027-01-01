@@ -4,7 +4,7 @@ import {
   BASE, type CoaPath, decisionGroups, dtgAt, effectiveSteps, formatHour, legsOf, readCoa, readMap, readSheet, runsOf, toDisplayer, along,
 } from '@military/content';
 import {
-  type Geometry, type Marking, type ObjectType, type Position, combineMarkings, findSlot, formatField, formatMarking, formatMgrs, geometryOf, isMappable,
+  type DateTimeStyle, type Geometry, type Marking, type ObjectType, type Position, findSlot, formatMarking, formatMgrs, geometryOf, isMappable,
   positionToMgrs,
 } from '@military/domain';
 import {
@@ -61,6 +61,13 @@ class PlanData {
   types(): ObjectType[] {
     return [...this.#types.values()];
   }
+  get dateTime(): DateTimeStyle {
+    return this.#db.vocabulary.dateTime;
+  }
+  /** The banner for a file: the highest marking of its own and everything it shows from the plan. */
+  banner(own: Marking): string {
+    return formatMarking(this.#db.vocabulary.combineMarkings([own, ...this.markings]));
+  }
   type(key: string): ObjectType | undefined {
     return this.#types.get(key);
   }
@@ -115,7 +122,7 @@ class PlanData {
   }
   text(object: PlanObject, field: string): string {
     if (field === 'title') return object.title;
-    return formatField(this.type(object.type)?.fields.find((f) => f.key === field), object.data[field]);
+    return this.#db.vocabulary.formatField(this.type(object.type)?.fields.find((f) => f.key === field), object.data[field]);
   }
 }
 
@@ -256,7 +263,7 @@ async function toDocx(doc: Y.Doc, plan: PlanData, own: Marking, title: string): 
   const banner = () =>
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      children: [new TextRun({ text: formatMarking(combineMarkings([own, ...plan.markings])), bold: true })],
+      children: [new TextRun({ text: plan.banner(own), bold: true })],
     });
   const levels = (format: (typeof LevelFormat)[keyof typeof LevelFormat], text: (level: number) => string) =>
     Array.from({ length: 9 }, (_, level) => ({
@@ -338,7 +345,7 @@ async function toSheetFile(doc: Y.Doc, plan: PlanData, own: Marking, format: 'xl
   const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
   const relationships = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const packageRels = 'http://schemas.openxmlformats.org/package/2006/relationships';
-  const banner = xml(`&C${formatMarking(combineMarkings([own, ...plan.markings]))}`);
+  const banner = xml(`&C${plan.banner(own)}`);
   const styles = [0, 1]
     .flatMap((font) => [0, 3, 4, 10].map((n) => `<xf numFmtId="${n}" fontId="${font}" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>`))
     .join('');
@@ -373,7 +380,7 @@ async function toMapFile(doc: Y.Doc, plan: PlanData, own: Marking, title: string
       if (f.layer === layer.id) shapes.push({ folder: layer.name, name: f.label, marking: own, geometry: f.geometry, details: { color: f.color } });
     }
   }
-  const banner = formatMarking(combineMarkings([own, ...plan.markings]));
+  const banner = plan.banner(own);
   if (format === 'geojson') {
     const features = shapes.map(({ folder, name, marking, geometry, details }) => ({
       type: 'Feature',
@@ -434,7 +441,7 @@ async function toCoaFile(doc: Y.Doc, plan: PlanData, own: Marking, title: string
         };
       });
   });
-  const banner = formatMarking(combineMarkings([own, ...plan.markings]));
+  const banner = plan.banner(own);
   if (format === 'csv') {
     const cell = (value: string) => {
       const text = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
@@ -443,7 +450,7 @@ async function toCoaFile(doc: Y.Doc, plan: PlanData, own: Marking, title: string
     const table = [
       [banner],
       ['Line', 'Trigger', 'From', 'To', 'From (DTG)', 'To (DTG)', 'Item', 'Action', 'Start grid', 'End grid', 'Note'],
-      ...rows.map((r) => [r.line, r.trigger, formatHour(r.start), formatHour(r.end), dtgAt(coa, r.start) ?? '', dtgAt(coa, r.end) ?? '', r.item, r.action, r.from, r.to, r.note]),
+      ...rows.map((r) => [r.line, r.trigger, formatHour(r.start), formatHour(r.end), dtgAt(coa, r.start, plan.dateTime) ?? '', dtgAt(coa, r.end, plan.dateTime) ?? '', r.item, r.action, r.from, r.to, r.note]),
       [banner],
     ];
     return strToU8(`\ufeff${table.map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`);
@@ -550,7 +557,7 @@ async function toMatrixFile(doc: Y.Doc, plan: PlanData, own: Marking, title: str
     ...(m.recommendation ? [heading('Recommendation'), paragraph(name(m.recommendation.option), true), paragraph(m.recommendation.rationale)] : []),
   ];
   const banner = () =>
-    new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: formatMarking(combineMarkings([own, ...plan.markings])), bold: true })] });
+    new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: plan.banner(own), bold: true })] });
   const file = new Document({
     title: clean(title),
     creator: 'military.core',
@@ -588,7 +595,7 @@ export async function exportArtifact(db: Db, actor: Actor, live: Live, id: strin
         : artifact.type === 'course_of_action'
           ? await toCoaFile(copy, plan, artifact.marking, artifact.title, format as 'csv' | 'kml')
           : await toMapFile(copy, plan, artifact.marking, artifact.title, format as 'geojson' | 'kml');
-  const marking = combineMarkings([artifact.marking, ...plan.markings]);
+  const marking = db.vocabulary.combineMarkings([artifact.marking, ...plan.markings]);
   await db.tx((tx) =>
     audit(tx, {
       actorId: actor.id,

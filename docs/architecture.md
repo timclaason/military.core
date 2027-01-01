@@ -11,6 +11,7 @@ In practice:
 
 - **Layers depend only upward.** A package depends only on the layers above it and declares everything it imports. `test/boundaries.test.ts` enforces this.
 - **The app uses only public exports.** When the app needs something, the package that has it exports it, so anyone building their own app can use it too.
+- **Terms are configuration, not code.** Levels, item types, relationships, processes, workspace kinds and templates come from a vocabulary given to `connect`; the military one is the default. Code reads them from the vocabulary rather than from constants, so an installation can change them without forking. See [vocabulary.md](vocabulary.md).
 - **Each definition lives in one place.** The military concepts are in `domain`, and what the API accepts and returns is in `api`. The server is checked against that contract at compile time (`packages/core/test/contract.ts`), so nothing is redefined downstream.
 - **Frameworks stay at the edges.** `domain`, `api`, `client` and `core` work without React or Fastify. Framework code lives in `fastify`, `react` and the apps.
 - **Packages work when installed.** `npm run check:packages` installs the packed packages into a new project and uses them there.
@@ -78,9 +79,11 @@ Everything in a plan is an *object* with a type, a title, field values and a mar
 
 Objects and relationships live in ordinary PostgreSQL tables, with field values in a JSON column. A separate graph database would add an operational dependency without a clear need yet.
 
-### Military concepts are part of the core
+### The terms are a vocabulary
 
-The built-in types and relationships are military ones, defined in code in `packages/domain`. Workspace admins can add custom types as data. Fields can be added or retired but not removed or changed to another kind, and a list of choices can grow but not lose a choice, so stored information stays readable.
+The built-in types, relationships, processes, levels, workspace kinds and templates form a *vocabulary* (`packages/domain/src/vocabulary.ts`). The military one is the default, and an installation can use another without forking: see [vocabulary.md](vocabulary.md). The services read it from the database connection, which every service already takes, so it needs no extra parameter and no global state, and two servers in one process can use different terms. The browser loads it from `GET /vocabulary`. Some types and relationships are used by the application's own code, so a vocabulary can relabel them but not remove them.
+
+Workspace admins can add custom types as data. Fields can be added or retired but not removed or changed to another kind, and a list of choices can grow but not lose a choice, so stored information stays readable.
 
 ### Access is decided on the server, per request
 
@@ -89,6 +92,7 @@ To see an object, a user must belong to its workspace, hold at least its classif
 - Membership is not inherited from a parent workspace, and system administrators have no bypass.
 - Items a user cannot see are reported as not found, so their existence is not disclosed.
 - Relationships appear only if both ends are visible. Impact analysis does not pass through hidden objects, and its results always carry the same notice about completeness.
+- Levels are ranked in the vocabulary's order. A level it lacks fails closed: nobody can read an item at that level, and a person at that level can read nothing. The API refuses to start on a database holding such a level.
 - Users cannot apply a marking above their own access. Lowering one needs a workspace admin and a stated reason.
 - Clearance and roles are read from the database on each request, not from the sign-in token, so revocation is immediate.
 - **Browser sign-in uses the server as the OpenID Connect client.** The browser holds only a session cookie its scripts cannot read (`HttpOnly`, `Secure`, `SameSite=Lax`, `__Host-`), and the database holds only the hash of the session ID. Changes made with the cookie must also carry the app's origin and a custom header. Live connections remember their session, and close when it ends or the person is disabled. Design: [sign-in-and-admin.md](sign-in-and-admin.md).
@@ -158,7 +162,7 @@ The calculations are in `packages/content/src/matrix.ts`.
 
 ### Plans follow a configurable planning process
 
-A plan is an item type. It follows a planning process: steps, each with output slots for the items it produces. MDMP is built in and is the default (`DEFAULT_PROCESS` in `packages/domain/src/process.ts`). A workspace can define its own processes through the API, and workspaces below it can use them.
+A plan is an item type. It follows a planning process: steps, each with output slots for the items it produces. MDMP is built in and is the default in the military vocabulary; another vocabulary sets its own processes and default. A workspace can define its own processes through the API, and workspaces below it can use them.
 
 - **A plan keeps a copy of its process definition**, so changing a process never changes a plan already following it. Definitions may add or retire steps and slots, but not remove them, change a slot's type, or reduce it from several items to one, so plans can later move to a newer version.
 - **Slots are relationships.** An item in a slot has an `in_plan` relationship to the plan that records the slot, so plan contents appear in impact analysis and keep their history. These relationships change only through the plan's API.

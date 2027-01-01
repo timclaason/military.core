@@ -14,7 +14,7 @@
 import { randomBytes } from 'node:crypto';
 import { type LiveEvent, FRAME } from '@military/api';
 import { type ArtifactKind, isArtifact, plainText, referencedIds } from '@military/content';
-import { type Level, canAccess } from '@military/domain';
+import type { Level } from '@military/domain';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import * as Y from 'yjs';
@@ -469,7 +469,7 @@ export class Live {
     const belongs = new Set(members.rows.map((m) => `${m.workspace_id} ${m.user_id}`));
     for (const connection of this.#connections) {
       const sees = ids.every((id) =>
-        rows.some((r) => r.id === id && belongs.has(`${r.workspace_id} ${connection.actor.id}`) && canAccess(connection.actor, r)),
+        rows.some((r) => r.id === id && belongs.has(`${r.workspace_id} ${connection.actor.id}`) && this.#db.vocabulary.canAccess(connection.actor, r)),
       );
       if (sees) this.#event(connection, { t: 'changed', ids });
     }

@@ -16,7 +16,7 @@ import * as Y from 'yjs';
 import type { Channel } from '@military/client';
 import type { PendingComment } from './comments.ts';
 import { takeStart } from './focus.ts';
-import { useChannel, useClient, useLoad } from './context.tsx';
+import { useChannel, useClient, useLoad, useVocabulary } from './context.tsx';
 import { ROUTES, SHAPES, buildStyle } from './mapStyle.ts';
 import { type Plan, fieldsOf, usePlan } from './plan.ts';
 import { Mark, symbolFor } from './ui.tsx';
@@ -357,6 +357,7 @@ export default function CoaEditor({ objectId, channel, commented, onComment, foc
 }) {
   const { doc, canEdit } = channel;
   const plan = usePlan();
+  const { dateTime } = useVocabulary();
   const [path, setPath] = useState<CoaPath>({});
   const timeline = useTimeline(doc, plan, path);
   const { coa, placed, groups, range } = timeline;
@@ -572,13 +573,13 @@ export default function CoaEditor({ objectId, channel, commented, onComment, foc
         </label>
         <output className="coa-clock" aria-label="Time shown">
           {formatHour(t)}
-          {dtgAt(coa, t) && <span> · {dtgAt(coa, t)}</span>}
+          {dtgAt(coa, t, dateTime) && <span> · {dtgAt(coa, t, dateTime)}</span>}
         </output>
       </div>
       <div className="coa-scrub">
         <input
           type="range" aria-label="Time" min={range[0]} max={range[1]} step={1} value={Math.round(t)}
-          aria-valuetext={`${formatHour(t)}${dtgAt(coa, t) ? `, ${dtgAt(coa, t)}` : ''}`}
+          aria-valuetext={`${formatHour(t)}${dtgAt(coa, t, dateTime) ? `, ${dtgAt(coa, t, dateTime)}` : ''}`}
           onChange={(e) => jump(Number(e.target.value))}
         />
         <div className="coa-marks" aria-hidden="true">

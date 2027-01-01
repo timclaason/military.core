@@ -3,10 +3,10 @@ import { mkdir } from 'node:fs/promises';
 import {
   type ArtifactKind, type CoaStep, BASE, addOption, blankSheet, cellKey, coaParts, initialContent, mapParts, matrixParts, scoreKey, plainText, readSheet, referencedIds, scopeDocument, sheetParts, toStored,
 } from '@military/content';
-import { type Level, type ObjectData, mgrsToPosition } from '@military/domain';
+import { type Level, type ObjectData, MILITARY, mgrsToPosition } from '@military/domain';
 import * as Y from 'yjs';
 import { type Actor, artifacts, connect, migrate, objects, plans, relationships, reviews, toActor, workspaces } from '@military/core';
-import { authConfigFromEnv } from './config.ts';
+import { authConfigFromEnv, vocabularyFromEnv } from './config.ts';
 
 const { storeIndex } = artifacts;
 const { createObject, createObjectIn } = objects;
@@ -15,10 +15,11 @@ const { setPerson } = reviews;
 const { createRelationship } = relationships;
 const { createWorkspace, setMember } = workspaces;
 
-if (authConfigFromEnv(process.env).mode !== 'dev') throw new Error('Seeding is for development only');
+const vocabulary = vocabularyFromEnv(process.env);
+if (authConfigFromEnv(process.env, vocabulary).mode !== 'dev') throw new Error('Seeding is for development only');
 const directory = process.env.DATA_DIR ?? new URL('../../../.data/pg', import.meta.url).pathname;
 if (!process.env.DATABASE_URL) await mkdir(directory, { recursive: true });
-const db = await connect({ url: process.env.DATABASE_URL, directory });
+const db = await connect({ url: process.env.DATABASE_URL, directory, vocabulary });
 await migrate(db);
 
 const { rows: existing } = await db.query('select 1 from users limit 1');
@@ -35,6 +36,17 @@ async function user(subject: string, name: string, level: Level, caveats: string
     [subject, name, level, caveats, admin],
   );
   return toActor(rows[0]!);
+}
+
+// The sample exercise is written in military terms. With another vocabulary, start with an administrator and a workspace.
+if (vocabulary !== MILITARY) {
+  const top = vocabulary.levelNames.at(-1)!;
+  const admin = await user('admin', `Administrator (${top})`, top, [], true);
+  const kind = vocabulary.workspaceKinds[0]!;
+  await createWorkspace(db, admin, { name: `First ${kind.label.toLowerCase()}`, kind: kind.key });
+  console.log('Created an administrator and a workspace. Sign in as admin.');
+  await db.close();
+  process.exit(0);
 }
 
 await db.query(
@@ -152,7 +164,7 @@ async function artifact(type: ArtifactKind, title: string, doc: Y.Doc) {
   return id;
 }
 const order = new Y.Doc();
-Y.applyUpdate(order, initialContent('document', 'opord')!);
+Y.applyUpdate(order, initialContent('document', MILITARY.template('opord')!.outline));
 // Its tables list the plan's items, and its concept of operations follows the selected course of action.
 scopeDocument(order, plan);
 const orderId = await artifact('document', 'OPORD 27-01 (draft)', order);

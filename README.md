@@ -45,7 +45,7 @@ The app opens on the workspace's plans. The sample "OPLAN 27-01 Granite Ford" fo
 
 | Path | Contents |
 | --- | --- |
-| `packages/domain` | Military types, relationship rules, markings and validation, shared by server and UI |
+| `packages/domain` | Item types, relationship rules, markings and validation, and the vocabulary of terms (military by default), shared by server and UI |
 | `packages/content` | Document, spreadsheet, map, course of action and decision matrix models, templates and the formula language |
 | `packages/api` | The API contract: request schemas, response types and the live editing protocol, for the server and any client |
 | `packages/client` | A client for the API and live editing, without a UI framework, for browsers and Node |
@@ -54,11 +54,11 @@ The app opens on the workspace's plans. The sample "OPLAN 27-01 Granite Ford" fo
 | `packages/react` | React editors for documents, spreadsheets, maps, courses of action and decision matrices, with their hooks and styles |
 | `apps/server` | The server you run: the plugin, plus security headers, the built web app and settings from the environment |
 | `apps/web` | The browser app: plans, items, review, administration, built on `packages/react` |
-| `docs` | [Requirements](docs/requirements.md), [architecture](docs/architecture.md), [spreadsheets](docs/spreadsheets.md), [roadmap](docs/roadmap.md) and [open data model questions](docs/data-model-questions.md) |
+| `docs` | [Requirements](docs/requirements.md), [architecture](docs/architecture.md), [vocabulary](docs/vocabulary.md), [spreadsheets](docs/spreadsheets.md), [roadmap](docs/roadmap.md) and [open data model questions](docs/data-model-questions.md) |
 
 You can use any of the packages on its own, without the rest: see the README in each. They run from source inside this repo; `npm run build:packages` compiles them to `dist/` for publishing, and `npm run check:packages` installs the packed tarballs into a new project and checks that they work there.
 
-If you are adapting this for your organization, start with `packages/domain/src/types.ts`, `relationships.ts` and `marking.ts`. Document templates are in `packages/content/src/document.ts`.
+To adapt the terms for your organization (levels, item types, relationships, planning processes, workspace kinds and document templates), set `VOCABULARY_FILE`; no fork is needed. See [docs/vocabulary.md](docs/vocabulary.md).
 
 ## Checks
 

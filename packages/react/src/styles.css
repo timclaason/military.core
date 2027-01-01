@@ -16,11 +16,7 @@
 
 /* Markings */
 .mark { font-size: 0.7rem; font-weight: 600; padding: 0.1rem 0.4rem; border-radius: 3px; white-space: nowrap; }
-.level-unclassified { background: #007a33; color: #fff; }
-.level-cui { background: #502b85; color: #fff; }
-.level-confidential { background: #0033a0; color: #fff; }
-.level-secret { background: #c8102e; color: #fff; }
-.level-top-secret { background: #ff8c00; color: #000; }
+/* Level colours come from the vocabulary. */
 
 /* Documents and spreadsheets */
 .inline { display: inline-flex; align-items: center; gap: 0.3rem; }

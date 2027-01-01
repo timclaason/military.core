@@ -1,20 +1,37 @@
 /**
- * Connects the components to a server. Wrap them in a MilitaryProvider with a client from @military/client; the
- * editors also need a PlanContext (see plan.ts) that says which plan items the reader can see.
+ * Connects the components to a server. Wrap them in a MilitaryProvider with a client from @military/client and the
+ * server's vocabulary (see `loadVocabulary` there); the editors also need a PlanContext (see plan.ts) that says which
+ * plan items the reader can see.
  */
 import { type ApiClient, type Channel, type Collaborator, type LiveClient, RequestError, collaborators } from '@military/client';
+import type { Vocabulary } from '@military/domain';
 import { type DependencyList, type ReactNode, createContext, useCallback, useContext, useEffect, useReducer, useState } from 'react';
 
 const ClientContext = createContext<ApiClient | null>(null);
 const LiveContext = createContext<LiveClient | null>(null);
+const VocabularyContext = createContext<Vocabulary | null>(null);
 
-/** Gives the components below it the API client and, for editing, a started LiveClient. */
-export function MilitaryProvider({ client, live, children }: { client: ApiClient; live?: LiveClient | undefined; children: ReactNode }) {
+/** Gives the components below it the API client, the server's vocabulary and, for editing, a started LiveClient. */
+export function MilitaryProvider({ client, vocabulary, live, children }: {
+  client: ApiClient;
+  vocabulary: Vocabulary;
+  live?: LiveClient | undefined;
+  children: ReactNode;
+}) {
   return (
     <ClientContext value={client}>
-      <LiveContext value={live ?? null}>{children}</LiveContext>
+      <VocabularyContext value={vocabulary}>
+        <LiveContext value={live ?? null}>{children}</LiveContext>
+      </VocabularyContext>
     </ClientContext>
   );
+}
+
+/** The terms the server uses: its levels, item types, relationships, processes and templates. */
+export function useVocabulary(): Vocabulary {
+  const vocabulary = useContext(VocabularyContext);
+  if (!vocabulary) throw new Error('useVocabulary needs a MilitaryProvider');
+  return vocabulary;
 }
 
 export function useClient(): ApiClient {

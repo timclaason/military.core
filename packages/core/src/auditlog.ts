@@ -92,7 +92,7 @@ export async function readAudit(db: Db, actor: Actor, query: AuditQuery) {
   if (mentioned.size > 0) {
     const params: unknown[] = [[...mentioned]];
     const found = await db.query<{ id: string; title: string; type: string }>(
-      `select o.id, o.title, o.type_key as type from objects o where o.id = any($1::uuid[]) and ${visible(actor, 'o', params)}`,
+      `select o.id, o.title, o.type_key as type from objects o where o.id = any($1::uuid[]) and ${visible(db, actor, 'o', params)}`,
       params,
     );
     for (const o of found.rows) titles[o.id] = { title: o.title, type: o.type };

@@ -6,7 +6,7 @@
  * usually at a decision point. Choosing a branch replaces its parent's steps, from that moment, for the items the
  * branch has steps for; everything else carries on as planned.
  */
-import { type Position, distance, formatDtg, geometryProblem } from '@military/domain';
+import { type DateTimeStyle, type Position, distance, formatDateTime, geometryProblem } from '@military/domain';
 import * as Y from 'yjs';
 
 export const BASE = '';
@@ -124,9 +124,9 @@ export function parseHour(input: string): number | undefined {
   const signed = m[1] === '-' ? -value : value;
   return Math.abs(signed) <= TIME_LIMIT ? signed : undefined;
 }
-/** The date-time group for a moment, if the timeline has an H-hour. */
-export const dtgAt = (coa: Coa, value: number): string | undefined =>
-  coa.hHour ? formatDtg(new Date(Date.parse(coa.hHour) + value * 60_000).toISOString()) : undefined;
+/** The date and time of a moment, if the timeline has an H-hour: a date-time group unless another style is given. */
+export const dtgAt = (coa: Coa, value: number, style: DateTimeStyle = 'dtg'): string | undefined =>
+  coa.hHour ? formatDateTime(new Date(Date.parse(coa.hHour) + value * 60_000).toISOString(), style) : undefined;
 
 /** Branches that start at the same decision (or, without one, at the same moment) are alternatives to each other. */
 export interface DecisionGroup {

@@ -49,7 +49,7 @@ export async function outputs(db: Queryable, actor: Actor, planId: string): Prom
   const { rows } = await db.query<Parameters<typeof toObject>[0] & { slot: string; relationship_id: string }>(
     `select r.slot, r.id as relationship_id, ${OBJECT_COLUMNS}
      from relationships r join objects o on o.id = r.from_id
-     where r.kind = 'in_plan' and r.to_id = $1 and r.removed_at is null and ${visible(actor, 'o', params)}
+     where r.kind = 'in_plan' and r.to_id = $1 and r.removed_at is null and ${visible(db, actor, 'o', params)}
      order by r.created_at, r.id`,
     params,
   );
@@ -70,7 +70,7 @@ const APPROVAL_SQL = `select r.state from reviews r
 export async function listPlans(db: Db, actor: Actor, workspaceId: string) {
   await requireRole(db, actor, workspaceId, 'viewer');
   const params: unknown[] = [workspaceId];
-  const condition = visible(actor, 'o', params);
+  const condition = visible(db, actor, 'o', params);
   const { rows } = await db.query<Parameters<typeof toObject>[0] & { process: StoredProcess; step_status: Record<string, StepStatus>; approval: string | null }>(
     `select ${OBJECT_COLUMNS}, p.process, p.step_status, (${APPROVAL_SQL}) as approval
      from objects o join plans p on p.object_id = o.id

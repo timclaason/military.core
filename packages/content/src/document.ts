@@ -1,3 +1,4 @@
+import type { Outline } from '@military/domain';
 import * as Y from 'yjs';
 
 /** Name of the shared fragment that the text editor is bound to. */
@@ -5,11 +6,6 @@ export const BODY = 'body';
 
 /** Attributes are typed as strings by Yjs but can hold any JSON value. */
 export type DocumentNode = Y.XmlElement;
-export interface Outline {
-  type: string;
-  attrs?: Record<string, unknown>;
-  content?: (Outline | string)[];
-}
 
 function build({ type, attrs = {}, content = [] }: Outline): DocumentNode {
   const element: DocumentNode = new Y.XmlElement(type);
@@ -18,84 +14,8 @@ function build({ type, attrs = {}, content = [] }: Outline): DocumentNode {
   return element;
 }
 
-const h = (level: number, text: string): Outline => ({ type: 'heading', attrs: { level }, content: [text] });
-const p = (text = ''): Outline => ({ type: 'paragraph', content: text ? [text] : [] });
-/** A table filled from the plan whenever it is viewed. */
-const items = (typeKey: string, ...columns: string[]): Outline => ({
-  type: 'planTable',
-  attrs: { typeKey, columns: columns.join(',') },
-});
-
-/**
- * A value from whatever item fills a slot of the document's plan, such as the selected course of action's concept.
- * Shown live, like a table. Dropped from documents that are not part of a plan.
- */
-const fromSlot = (slot: string, field: string): Outline => ({ type: 'planSlotValue', attrs: { slot, field, planId: '' } });
-
-export const DOCUMENT_TEMPLATES: { key: string; label: string; outline: Outline[] }[] = [
-  { key: 'blank', label: 'Blank document', outline: [p()] },
-  {
-    key: 'opord',
-    label: 'Operation order (five paragraphs)',
-    outline: [
-      h(1, 'Operation order'),
-      p('References:'),
-      p('Time zone used throughout: Zulu'),
-      h(2, 'Task organization'),
-      items('unit', 'echelon', 'commandRelationship'),
-      h(2, '1. Situation'),
-      p('Area of operations, terrain, weather, and enemy, friendly and civil considerations.'),
-      h(3, 'Assumptions'),
-      items('assumption', 'basis', 'status'),
-      h(2, '2. Mission'),
-      items('mission', 'statement'),
-      h(2, '3. Execution'),
-      h(3, "Commander's intent"),
-      items('mission', 'intentPurpose', 'intentKeyTasks', 'intentEndState'),
-      h(3, 'Concept of operations'),
-      fromSlot('selected_coa', 'concept'),
-      p(),
-      h(3, 'Objectives'),
-      items('objective', 'location', 'successCriteria'),
-      h(3, 'Tasks'),
-      items('task', 'purpose', 'start', 'end'),
-      h(3, 'Coordinating instructions'),
-      items('control_measure', 'category', 'location'),
-      items('information_requirement', 'category', 'latestTimeOfValue'),
-      items('risk', 'hazard', 'controls', 'residual'),
-      h(2, '4. Sustainment'),
-      items('resource', 'supplyClass', 'quantity', 'unitOfIssue'),
-      h(2, '5. Command and signal'),
-      p(),
-    ],
-  },
-  {
-    key: 'warno',
-    label: 'Warning order',
-    outline: [
-      h(1, 'Warning order'),
-      h(2, '1. Situation'),
-      p(),
-      h(2, '2. Mission'),
-      items('mission', 'statement'),
-      h(2, '3. Execution'),
-      h(3, 'Initial timeline'),
-      items('milestone', 'due', 'status'),
-      h(3, 'Tasks'),
-      items('task', 'purpose', 'start'),
-      h(2, '4. Sustainment'),
-      p(),
-      h(2, '5. Command and signal'),
-      p(),
-    ],
-  },
-];
-
-export function fillDocument(doc: Y.Doc, templateKey: string): boolean {
-  const template = DOCUMENT_TEMPLATES.find((t) => t.key === templateKey);
-  if (!template) return false;
-  doc.getXmlFragment(BODY).insert(0, template.outline.map(build));
-  return true;
+export function fillDocument(doc: Y.Doc, outline: Outline[]): void {
+  doc.getXmlFragment(BODY).insert(0, outline.map(build));
 }
 
 /**

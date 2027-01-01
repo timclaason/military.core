@@ -1,23 +1,21 @@
 import { expect, test } from 'vitest';
 import {
+  type VocabularyDef,
+  VocabularyError,
+  defineVocabulary,
+  formatDateTime,
+  markingRules,
+  vocabularyProblems,
   type Position,
-  BUILT_IN_PROCESSES,
-  BUILT_IN_TYPES,
-  DEFAULT_PROCESS,
-  builtInProcess,
+  MILITARY,
   processEvolutionProblems,
   processProblems,
-  RELATIONSHIP_KINDS,
-  builtInType,
-  canAccess,
-  combineMarkings,
   distance,
   formatDtg,
   formatMarking,
   formatMgrs,
   geometryOf,
   geometryProblem,
-  isDowngrade,
   isMgrs,
   isSidc,
   measure,
@@ -31,24 +29,24 @@ import {
 test('access needs a high enough level and every caveat', () => {
   const holder = { level: 'SECRET', caveats: ['NOFORN'] } as const;
   const h = { ...holder, caveats: [...holder.caveats] };
-  expect(canAccess(h, { level: 'CUI', caveats: [] })).toBe(true);
-  expect(canAccess(h, { level: 'SECRET', caveats: ['NOFORN'] })).toBe(true);
-  expect(canAccess(h, { level: 'TOP SECRET', caveats: [] })).toBe(false);
-  expect(canAccess(h, { level: 'UNCLASSIFIED', caveats: ['ORCON'] })).toBe(false);
+  expect(MILITARY.canAccess(h, { level: 'CUI', caveats: [] })).toBe(true);
+  expect(MILITARY.canAccess(h, { level: 'SECRET', caveats: ['NOFORN'] })).toBe(true);
+  expect(MILITARY.canAccess(h, { level: 'TOP SECRET', caveats: [] })).toBe(false);
+  expect(MILITARY.canAccess(h, { level: 'UNCLASSIFIED', caveats: ['ORCON'] })).toBe(false);
 });
 
 test('dropping a caveat is a downgrade even when the level rises', () => {
-  expect(isDowngrade({ level: 'CUI', caveats: ['NOFORN'] }, { level: 'SECRET', caveats: [] })).toBe(true);
-  expect(isDowngrade({ level: 'CUI', caveats: [] }, { level: 'SECRET', caveats: ['NOFORN'] })).toBe(false);
+  expect(MILITARY.isDowngrade({ level: 'CUI', caveats: ['NOFORN'] }, { level: 'SECRET', caveats: [] })).toBe(true);
+  expect(MILITARY.isDowngrade({ level: 'CUI', caveats: [] }, { level: 'SECRET', caveats: ['NOFORN'] })).toBe(false);
 });
 
 test('a banner takes the highest level and all caveats', () => {
-  const banner = combineMarkings([
+  const banner = MILITARY.combineMarkings([
     { level: 'CUI', caveats: ['NOFORN'] },
     { level: 'SECRET', caveats: [] },
   ]);
   expect(formatMarking(banner)).toBe('SECRET//NOFORN');
-  expect(formatMarking(combineMarkings([]))).toBe('UNCLASSIFIED');
+  expect(formatMarking(MILITARY.combineMarkings([]))).toBe('UNCLASSIFIED');
 });
 
 test('MGRS and symbol codes', () => {
@@ -63,7 +61,7 @@ test('MGRS and symbol codes', () => {
 });
 
 test('validation reports missing, malformed and unknown values', () => {
-  const fields = builtInType('milestone')!.fields;
+  const fields = MILITARY.type('milestone')!.fields;
   expect(validateData(fields, {}).issues).toEqual([{ field: 'due', message: 'is required' }]);
   expect(validateData(fields, { due: '2027-01-05T06:00' }).issues).toHaveLength(1);
   expect(validateData(fields, { due: '2027-01-05T06:00Z', extra: 1 }).issues[0]!.field).toBe('extra');
@@ -94,12 +92,10 @@ test('a list of choices can grow, but not lose a choice items may hold', () => {
   expect(schemaEvolutionProblems(current, [{ ...current[0]!, options: ['VHF'], retired: true }])).toEqual([]);
 });
 
-test('the catalog is internally consistent', () => {
-  const keys = BUILT_IN_TYPES.map((t) => t.key);
-  expect(new Set(keys).size).toBe(keys.length);
-  for (const kind of RELATIONSHIP_KINDS) {
-    for (const key of [...(kind.from ?? []), ...(kind.to ?? [])]) expect(keys).toContain(key);
-  }
+test('the military vocabulary is consistent', () => {
+  expect(vocabularyProblems(MILITARY.toJSON())).toEqual([]);
+  expect(MILITARY.defaultProcess).toBe('mdmp');
+  expect(MILITARY.types.every((t) => t.builtIn && t.version === 1)).toBe(true);
 });
 
 test('date-time groups are in Zulu', () => {
@@ -135,7 +131,7 @@ test('sizes are measured on the globe', () => {
 });
 
 test('a drawn shape takes precedence over a grid reference', () => {
-  const { fields } = builtInType('control_measure')!;
+  const { fields } = MILITARY.type('control_measure')!;
   const shape = { type: 'LineString', coordinates: [[0, 0], [1, 1]] };
   expect(geometryOf(fields, { location: '18SUJ2306', shape })).toEqual(shape);
   expect(geometryOf(fields, { location: '18SUJ2306' })!.type).toBe('Point');
@@ -143,9 +139,7 @@ test('a drawn shape takes precedence over a grid reference', () => {
 });
 
 test('built-in planning processes are consistent', () => {
-  const types = new Set(BUILT_IN_TYPES.map((t) => t.key));
-  for (const process of BUILT_IN_PROCESSES) expect(processProblems(process, (t) => types.has(t))).toEqual([]);
-  expect(builtInProcess(DEFAULT_PROCESS)?.key).toBe('mdmp');
+  for (const process of MILITARY.processes) expect(processProblems(process, (t) => MILITARY.type(t) !== undefined)).toEqual([]);
 });
 
 test('planning processes can grow and retire steps, but not drop or repurpose slots', () => {
@@ -188,4 +182,64 @@ test('step actions name a matrix and options produced by then', () => {
     'Action "go" appears more than once in step "b"',
     'Action "go" uses "later", which this or an earlier step must produce',
   ]);
+});
+
+const civil: VocabularyDef = {
+  ...MILITARY.toJSON(),
+  levels: [
+    { name: 'OFFICIAL', background: '#2b6', color: '#fff' },
+    { name: 'OFFICIAL-SENSITIVE', background: '#b60', color: '#fff' },
+  ],
+  processes: [MILITARY.process('basic')!],
+  defaultProcess: 'basic',
+  workspaceKinds: [{ key: 'agency', label: 'Agency' }],
+  dateTime: 'iso',
+};
+
+test('a vocabulary replaces levels, processes and workspace kinds', () => {
+  const v = defineVocabulary(civil);
+  expect(v.levelNames).toEqual(['OFFICIAL', 'OFFICIAL-SENSITIVE']);
+  expect(v.canAccess({ level: 'OFFICIAL-SENSITIVE', caveats: [] }, { level: 'OFFICIAL', caveats: [] })).toBe(true);
+  expect(v.canAccess({ level: 'OFFICIAL', caveats: [] }, { level: 'OFFICIAL-SENSITIVE', caveats: [] })).toBe(false);
+  expect(v.levelsUpTo('OFFICIAL')).toEqual(['OFFICIAL']);
+  expect(v.process('mdmp')).toBeUndefined();
+  expect(v.workspaceKind('agency')?.label).toBe('Agency');
+  expect(v.formatDateTime('2027-03-12T01:00:00-05:00')).toBe('2027-03-12 06:00Z');
+  expect(JSON.parse(JSON.stringify(v))).toEqual(JSON.parse(JSON.stringify(civil)));
+});
+
+test('levels outside the vocabulary fail closed', () => {
+  const rules = markingRules(['LOW', 'HIGH']);
+  expect(rules.canAccess({ level: 'HIGH', caveats: [] }, { level: 'SECRET', caveats: [] })).toBe(false);
+  expect(rules.canAccess({ level: 'SECRET', caveats: [] }, { level: 'LOW', caveats: [] })).toBe(false);
+  expect(rules.levelsUpTo('SECRET')).toEqual([]);
+  expect(rules.combineMarkings([{ level: 'HIGH', caveats: [] }, { level: 'SECRET', caveats: [] }]).level).toBe('SECRET');
+  expect(rules.isDowngrade({ level: 'SECRET', caveats: [] }, { level: 'HIGH', caveats: [] })).toBe(true);
+});
+
+test('a vocabulary must keep the types and relationships the application relies on', () => {
+  const broken: VocabularyDef = {
+    ...civil,
+    types: civil.types.filter((t) => t.key !== 'course_of_action' && t.key !== 'risk'),
+    relationships: civil.relationships.filter((r) => r.key !== 'in_plan'),
+    documentTemplates: civil.documentTemplates!.filter((t) => t.key !== 'blank'),
+    levels: [...civil.levels, { name: 'A/B', background: '#000', color: '#fff' }],
+    defaultProcess: 'mdmp',
+  };
+  const problems = vocabularyProblems(broken);
+  expect(problems).toEqual(expect.arrayContaining([
+    'Level "A/B" must be letters, digits, spaces and hyphens',
+    'Type "course_of_action" is required; change its label or fields instead',
+    'Relationship "in_plan" is required',
+    'Relationship "threatens" names unknown type "risk"',
+    'Document template "blank" is required',
+    'Document template "opord" lists unknown type "risk"',
+    'The default process "mdmp" is not one of the processes',
+  ]));
+  expect(() => defineVocabulary(broken)).toThrow(VocabularyError);
+});
+
+test('times can be shown in ISO 8601 instead of as date-time groups', () => {
+  expect(formatDateTime('2027-03-12T06:00:00Z', 'iso')).toBe('2027-03-12 06:00Z');
+  expect(formatDateTime('not a time', 'iso')).toBe('not a time');
 });

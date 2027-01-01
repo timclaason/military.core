@@ -27,7 +27,8 @@ const type = (key: string, label: string, ...fields: FieldDef[]): ObjectType => 
 
 const progress = choice('status', 'Status', 'Not started', 'In progress', 'Complete', 'Blocked');
 
-export const BUILT_IN_TYPES: ObjectType[] = [
+/** The item types of the military vocabulary; see vocabulary.ts. */
+export const MILITARY_TYPES: ObjectType[] = [
   // Their content is edited live and stored separately; see @military/content.
   type('document', 'Document', long('summary', 'Summary')),
   type('spreadsheet', 'Spreadsheet', long('summary', 'Summary')),
@@ -186,8 +187,6 @@ export const BUILT_IN_TYPES: ObjectType[] = [
     time('availableFrom', 'Available from'),
   ),
 ];
-
-export const builtInType = (key: string): ObjectType | undefined => BUILT_IN_TYPES.find((t) => t.key === key);
 
 /**
  * Stored data must stay readable, so fields can be added or retired but not removed or repurposed, and a list of

@@ -14,7 +14,8 @@ export interface RelationshipKind {
   changedIn?: string;
 }
 
-export const RELATIONSHIP_KINDS: RelationshipKind[] = [
+/** The relationship kinds of the military vocabulary; see vocabulary.ts. */
+export const MILITARY_RELATIONSHIPS: RelationshipKind[] = [
   { key: 'supports', label: 'supports', to: ['mission', 'objective', 'task'], affects: 'to', acyclic: true },
   { key: 'depends_on', label: 'depends on', affects: 'from', acyclic: true },
   { key: 'subordinate_to', label: 'is subordinate to', affects: 'from', acyclic: true },
@@ -32,9 +33,6 @@ export const RELATIONSHIP_KINDS: RelationshipKind[] = [
   // Records which slot of a plan's process the item fills; see process.ts.
   { key: 'in_plan', label: 'is in plan', to: ['plan'], affects: 'to', automatic: true, changedIn: "the plan's steps" },
 ];
-
-export const relationshipKind = (key: string): RelationshipKind | undefined =>
-  RELATIONSHIP_KINDS.find((k) => k.key === key);
 
 export const allowsEndpoints = (kind: RelationshipKind, fromType: string, toType: string): boolean =>
   (!kind.from || kind.from.includes(fromType)) && (!kind.to || kind.to.includes(toType));

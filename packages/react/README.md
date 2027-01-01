@@ -10,7 +10,7 @@ import '@military/react/styles.css';
 const MapEditor = lazy(() => import('@military/react/map')); // loads MapLibre only when needed
 ```
 
-Wrap the editors in a `MilitaryProvider` with a client and a started `LiveClient`, and in a `PlanContext` saying which plan items the reader can see. Colours are CSS custom properties you can override. React and Yjs are peer dependencies, and MapLibre is too if you use the map or course of action editors. If your content security policy requires the MapLibre worker from your own origin, call MapLibre's `setWorkerUrl` before loading them.
+Wrap the editors in a `MilitaryProvider` with a client, the server's vocabulary (`await loadVocabulary(client)` from `@military/client`) and a started `LiveClient`, and in a `PlanContext` saying which plan items the reader can see. Marking colours come from the vocabulary's levels; other colours are CSS custom properties you can override. React and Yjs are peer dependencies, and MapLibre is too if you use the map or course of action editors. If your content security policy requires the MapLibre worker from your own origin, call MapLibre's `setWorkerUrl` before loading them.
 
 Part of military.core, an open source foundation for military planning applications. Licensed under the Apache License 2.0.
 

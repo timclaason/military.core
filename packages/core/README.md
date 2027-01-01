@@ -10,6 +10,8 @@ await migrate(db);
 const item = await objects.getObject(db, actor, id); // "not found" unless the actor may see it
 ```
 
+The connection carries the installation's terms: pass `vocabulary` to `connect` to use your own levels, item types, relationships and processes instead of the military ones (see `defineVocabulary` in `@military/domain`).
+
 Also here: plans and planning processes, review and approval, comments, relationships and impact analysis, exports to Word, Excel, CSV, GeoJSON and KML, and the live editing rooms (`createLive`), which take any WebSocket with the members in `LiveSocket`. Node 24 or later.
 
 Part of military.core, an open source foundation for military planning applications. Licensed under the Apache License 2.0.

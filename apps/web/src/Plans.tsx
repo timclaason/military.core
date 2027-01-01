@@ -9,18 +9,15 @@ import {
   type StepAction,
   type StepDef,
   type StepStatus,
-  DEFAULT_PROCESS,
   STEP_STATUSES,
-  combineMarkings,
   findSlot,
-  formatDtg,
 } from '@military/domain';
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   type Me, type PlanPerson, type PlanObject, type PlanOutput, type PlanSummary, type PlanView, type Review, type Workspace,
   request, useLoad,
 } from './api.ts';
-import { Fields, Mark, MarkingInput, useLive } from '@military/react';
+import { Fields, Mark, MarkingInput, useLive, useVocabulary } from '@military/react';
 import { Detail, issueMap } from './Detail.tsx';
 import { ApprovalBadge, BaselineLine, PeoplePanel, ReviewPanel, approvalOf, rolesOf } from './Review.tsx';
 import type { Route } from './route.ts';
@@ -149,8 +146,9 @@ function NewPlan({ me, workspace, types, onCreated, onCancel }: {
   const kinds = types.find((t) => t.key === 'plan')?.fields.find((f) => f.key === 'kind')?.options ?? [];
   const [title, setTitle] = useState('');
   const [kind, setKind] = useState(kinds[0] ?? '');
-  const [processKey, setProcessKey] = useState(DEFAULT_PROCESS);
-  const [marking, setMarking] = useState<Marking>({ level: 'UNCLASSIFIED', caveats: [] });
+  const vocabulary = useVocabulary();
+  const [processKey, setProcessKey] = useState(vocabulary.defaultProcess);
+  const [marking, setMarking] = useState<Marking>(vocabulary.lowestMarking);
   const [error, setError] = useState('');
   const process = processes.data?.find((p) => p.key === processKey);
 
@@ -207,6 +205,7 @@ export function PlanHome(props: Shared & {
   onMarking: (m: Marking) => void;
 }) {
   const { planId, step, item, go, onMarking } = props;
+  const vocabulary = useVocabulary();
   const view = useLoad(() => request<PlanView>('GET', `/plans/${planId}`), [planId]);
   const people = useLoad(() => request<PlanPerson[]>('GET', `/plans/${planId}/people`), [planId]);
   const reviewList = useLoad(() => request<Review[]>('GET', `/plans/${planId}/reviews`), [planId]);
@@ -220,12 +219,12 @@ export function PlanHome(props: Shared & {
   const [changeMarkings, setChangeMarkings] = useState<Marking[]>([]);
   useEffect(() => {
     if (data && !item) {
-      onMarking(combineMarkings([data.plan.marking, ...data.outputs.map((o) => o.object.marking), ...reviews.map((r) => r.marking)]));
+      onMarking(vocabulary.combineMarkings([data.plan.marking, ...data.outputs.map((o) => o.object.marking), ...reviews.map((r) => r.marking)]));
     } else if (item && detailMarking) {
       const own = reviews.filter((r) => r.objectId === item).map((r) => r.marking);
-      onMarking(combineMarkings([detailMarking, ...own, ...changeMarkings]));
+      onMarking(vocabulary.combineMarkings([detailMarking, ...own, ...changeMarkings]));
     }
-  }, [data, item, reviews, onMarking, detailMarking, changeMarkings]);
+  }, [data, item, reviews, onMarking, detailMarking, changeMarkings, vocabulary]);
 
   // Names the step in the address, so items opened from it come back to it.
   const shown = data && (data.process.steps.find((s) => s.key === step && !s.retired) ?? currentOf(data));
@@ -284,6 +283,7 @@ export function PlanHome(props: Shared & {
   }
 
   const hHour = typeof data.plan.data.hHour === 'string' ? data.plan.data.hHour : undefined;
+  const hHourLabel = props.types.find((t) => t.key === 'plan')?.fields.find((f) => f.key === 'hHour')?.label ?? 'H-hour';
   return (
     <div className="plan-home">
       <Crumbs items={crumbs.slice(0, 2)} />
@@ -292,7 +292,7 @@ export function PlanHome(props: Shared & {
           <h2>{data.plan.title} <Mark marking={data.plan.marking} /> <ApprovalBadge state={planApproval.state} changed={planApproval.review?.changed} /></h2>
           <p className="muted">
             {String(data.plan.data.kind ?? 'Plan')} · {data.process.label}
-            {hHour && <> · H-hour {formatDtg(hHour)}</>}
+            {hHour && <> · {hHourLabel} {vocabulary.formatDateTime(hHour)}</>}
           </p>
           <BaselineLine review={planApproval.state === 'approved' ? planApproval.review : undefined} onOpen={() => open(planId)} />
         </div>

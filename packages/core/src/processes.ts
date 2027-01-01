@@ -1,11 +1,9 @@
 import {
   type ProcessDef,
   type StepDef,
-  BUILT_IN_PROCESSES,
-  DEFAULT_PROCESS,
-  builtInProcess,
   processEvolutionProblems,
   processProblems,
+  slotTemplateProblems,
 } from '@military/domain';
 import { type Actor, requireRole } from './access.ts';
 import { audit } from './audit.ts';
@@ -56,12 +54,12 @@ async function customProcesses(db: Queryable, workspaceId: string): Promise<Avai
 
 export async function listProcesses(db: Db, actor: Actor, workspaceId: string): Promise<AvailableProcess[]> {
   await requireRole(db, actor, workspaceId, 'viewer');
-  const builtIn = BUILT_IN_PROCESSES.map((p) => ({ ...p, workspaceId: null }));
+  const builtIn = db.vocabulary.processes.map((p) => ({ ...p, workspaceId: null }));
   return [...builtIn, ...(await customProcesses(db, workspaceId))];
 }
 
-export async function findProcess(db: Queryable, workspaceId: string, key = DEFAULT_PROCESS): Promise<AvailableProcess> {
-  const builtIn = builtInProcess(key);
+export async function findProcess(db: Queryable, workspaceId: string, key = db.vocabulary.defaultProcess): Promise<AvailableProcess> {
+  const builtIn = db.vocabulary.process(key);
   if (builtIn) return { ...builtIn, workspaceId: null };
   const found = (await customProcesses(db, workspaceId)).find((p) => p.key === key);
   if (!found) throw invalid(`Unknown planning process "${key}"`);
@@ -87,7 +85,7 @@ export async function saveProcess(
   input: { label: string; description: string; steps: StepDef[]; expectedVersion: number },
 ): Promise<AvailableProcess> {
   await requireRole(db, actor, workspaceId, 'admin');
-  if (builtInProcess(key)) throw conflict('Built-in processes cannot be changed; define one with another key');
+  if (db.vocabulary.process(key)) throw conflict('Built-in processes cannot be changed; define one with another key');
   return db.tx(async (tx) => {
     const { rows } = await tx.query<{ steps: StepDef[]; version: number }>(
       'select steps, version from processes where workspace_id = $1 and key = $2 for update',
@@ -100,6 +98,7 @@ export async function saveProcess(
     const types = new Set((await listTypesIn(tx, workspaceId)).map((t) => t.key));
     const problems = [
       ...processProblems(input, (type) => types.has(type)),
+      ...slotTemplateProblems(input, (template) => tx.vocabulary.template(template) !== undefined),
       ...(current ? processEvolutionProblems(current, input) : []),
     ];
     if (problems.length > 0) throw invalid('The process is not valid', problems);

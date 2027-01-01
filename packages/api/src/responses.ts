@@ -10,6 +10,7 @@ import type {
   ProcessDef,
   ReviewState,
   StepStatus,
+  VocabularyData,
   WorkspaceKind,
   WorkspaceRole,
 } from '@military/domain';
@@ -139,10 +140,6 @@ export interface Impact {
 
 // Live content
 
-export interface DocumentTemplate {
-  key: string;
-  label: string;
-}
 export interface Version {
   version: number;
   marking: Marking;
@@ -327,3 +324,6 @@ export interface AuditVerification {
   checked: number;
   firstBadId?: string;
 }
+
+/** The server's vocabulary: its levels, built-in types, relationships, processes, workspace kinds and templates. */
+export type Vocabulary = VocabularyData;

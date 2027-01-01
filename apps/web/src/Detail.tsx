@@ -1,20 +1,12 @@
-import { DOCUMENT_TEMPLATES, isArtifact } from '@military/content';
-import {
-  type Marking,
-  type ObjectType,
-  RELATIONSHIP_KINDS,
-  allowsEndpoints,
-  combineMarkings,
-  isDowngrade,
-  relationshipKind,
-} from '@military/domain';
+import { isArtifact } from '@military/content';
+import { type Marking, type ObjectType, allowsEndpoints } from '@military/domain';
 import { type FormEvent, useEffect, useState } from 'react';
 import { Artifact, Versions } from './Artifact.tsx';
 import {
   type Comment, type Impact, type Me, type Member, type PlanObject, type Related, type Revision, type Version, type Workspace,
   RequestError, request, useLoad,
 } from './api.ts';
-import { Fields, Mark, MarkingInput, UnitSymbol, useLive } from '@military/react';
+import { Fields, Mark, MarkingInput, UnitSymbol, useLive, useVocabulary } from '@military/react';
 import { type PendingComment, Comments } from './Comments.tsx';
 
 interface Props {
@@ -30,10 +22,12 @@ export const issueMap = (error: unknown) =>
   error instanceof RequestError ? Object.fromEntries(error.issues.map((i) => [i.field, i.message])) : {};
 
 export function CreateObject({ me, workspace, types, objects, onSelect, onChanged }: Props) {
-  const [typeKey, setTypeKey] = useState('task');
+  const vocabulary = useVocabulary();
+  const creatable = types.filter((t) => t.key !== 'plan');
+  const [typeKey, setTypeKey] = useState(() => (creatable.some((t) => t.key === 'task') ? 'task' : creatable[0]?.key ?? ''));
   const [title, setTitle] = useState('');
   const [data, setData] = useState({});
-  const [marking, setMarking] = useState<Marking>({ level: 'UNCLASSIFIED', caveats: [] });
+  const [marking, setMarking] = useState<Marking>(vocabulary.lowestMarking);
   const [start, setStart] = useState('template:blank');
   const [error, setError] = useState<unknown>();
   const artifact = isArtifact(typeKey);
@@ -60,7 +54,7 @@ export function CreateObject({ me, workspace, types, objects, onSelect, onChange
         <label htmlFor="new-type">Type</label>
         <select id="new-type" value={typeKey} onChange={(e) => { setTypeKey(e.target.value); setData({}); setStart('template:blank'); setError(undefined); }}>
           {/* Plans are made on the Plans page, which asks for their process. */}
-          {types.filter((t) => t.key !== 'plan').map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+          {creatable.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
         </select>
       </div>
       <div className="field">
@@ -72,7 +66,7 @@ export function CreateObject({ me, workspace, types, objects, onSelect, onChange
           <label htmlFor="new-start">Start from</label>
           <select id="new-start" value={start} onChange={(e) => setStart(e.target.value)}>
             {typeKey === 'document'
-              ? DOCUMENT_TEMPLATES.map((t) => <option key={t.key} value={`template:${t.key}`}>{t.label}</option>)
+              ? vocabulary.documentTemplates.map((t) => <option key={t.key} value={`template:${t.key}`}>{t.label}</option>)
               : <option value="template:blank">{typeKey === 'course_of_action' ? 'Empty timeline' : typeKey === 'decision_matrix' ? 'Common criteria' : `Blank ${typeKey}`}</option>}
             {copies.map((o) => <option key={o.id} value={`copyFrom:${o.id}`}>Copy of {o.title}</option>)}
           </select>
@@ -92,6 +86,7 @@ function Editor({ object: latest, me, workspace, types, onSaved, onDeleted }: Pr
   onSaved: () => void;
   onDeleted: () => void;
 }) {
+  const vocabulary = useVocabulary();
   // The revision being edited. Other people's changes do not replace it while there are unsaved edits.
   const [object, setObject] = useState(latest);
   const [title, setTitle] = useState(object.title);
@@ -100,7 +95,7 @@ function Editor({ object: latest, me, workspace, types, onSaved, onDeleted }: Pr
   const [note, setNote] = useState('');
   const [error, setError] = useState<unknown>();
   const canEdit = workspace.role !== 'viewer';
-  const lowering = isDowngrade(object.marking, marking);
+  const lowering = vocabulary.isDowngrade(object.marking, marking);
   const dirty = JSON.stringify([title, data, marking]) !== JSON.stringify([object.title, object.data, object.marking]);
   const stale = latest.revision !== object.revision;
   const adopt = (next: PlanObject) => {
@@ -178,7 +173,8 @@ function AddRelationship({ object, objects, onAdded }: { object: PlanObject; obj
   const [kindKey, setKindKey] = useState('');
   const [target, setTarget] = useState('');
   const [error, setError] = useState('');
-  const kind = relationshipKind(kindKey);
+  const vocabulary = useVocabulary();
+  const kind = vocabulary.relationship(kindKey);
   const options = kind ? objects.filter((o) => o.id !== object.id && allowsEndpoints(kind, object.type, o.type)) : [];
 
   async function submit(event: FormEvent) {
@@ -196,7 +192,7 @@ function AddRelationship({ object, objects, onAdded }: { object: PlanObject; obj
     <form onSubmit={submit} className="add-link">
       <select aria-label="Relationship" required value={kindKey} onChange={(e) => { setKindKey(e.target.value); setTarget(''); }}>
         <option value="">This item…</option>
-        {RELATIONSHIP_KINDS.filter((k) => !k.automatic).filter((k) => !k.from || k.from.includes(object.type)).map((k) => (
+        {vocabulary.relationships.filter((k) => !k.automatic).filter((k) => !k.from || k.from.includes(object.type)).map((k) => (
           <option key={k.key} value={k.key}>{k.label}</option>
         ))}
       </select>
@@ -212,6 +208,7 @@ function AddRelationship({ object, objects, onAdded }: { object: PlanObject; obj
 
 export function Detail(props: Props & { id: string; onMarking: (m: Marking) => void; onClose: () => void }) {
   const { id, workspace, objects, onSelect, onChanged, onMarking, onClose } = props;
+  const vocabulary = useVocabulary();
   const { data, error, reload } = useLoad(async () => {
     const object = await request<PlanObject>('GET', `/objects/${id}`);
     const [related, impact, revisions, comments, members, versions] = await Promise.all([
@@ -233,14 +230,14 @@ export function Detail(props: Props & { id: string; onMarking: (m: Marking) => v
   useEffect(() => {
     if (!data) return;
     onMarking(
-      combineMarkings([
+      vocabulary.combineMarkings([
         data.object.marking,
         ...data.related.map((r) => r.object.marking),
         ...data.impact.affected.map((a) => a.object.marking),
         ...[...data.revisions, ...data.comments, ...data.versions].map((r) => r.marking),
       ]),
     );
-  }, [data, onMarking]);
+  }, [data, onMarking, vocabulary]);
 
   if (error && !data) return <p className="error" role="alert">{error}</p>;
   if (!data) return <p>Loading…</p>;
@@ -296,12 +293,12 @@ export function Detail(props: Props & { id: string; onMarking: (m: Marking) => v
         {related.length === 0 && <p className="muted">None yet.</p>}
         <ul className="rows">
           {related.map((r) => {
-            const label = relationshipKind(r.kind)?.label ?? r.kind;
+            const label = vocabulary.relationship(r.kind)?.label ?? r.kind;
             return (
               <li key={r.id}>
                 <span>{r.direction === 'out' ? <>This {label} {itemButton(r.object)}</> : <>{itemButton(r.object)} {label} this</>}</span>
                 <Mark marking={r.object.marking} />
-                {canEdit && !relationshipKind(r.kind)?.automatic && (
+                {canEdit && !vocabulary.relationship(r.kind)?.automatic && (
                   <button type="button" aria-label={`Remove relationship with ${r.object.title}`} onClick={() => act(request('DELETE', `/relationships/${r.id}`))}>
                     Remove
                   </button>

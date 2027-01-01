@@ -1,4 +1,4 @@
-import { type FieldDef, type ObjectType, type WorkspaceKind, BUILT_IN_TYPES, builtInType, schemaEvolutionProblems } from '@military/domain';
+import { type FieldDef, type ObjectType, type WorkspaceKind, schemaEvolutionProblems } from '@military/domain';
 import { type Actor, type Role, requireRole, requireSystemAdmin } from './access.ts';
 import { audit } from './audit.ts';
 import { toActor } from './users.ts';
@@ -69,6 +69,7 @@ export async function createWorkspace(
 ) {
   if (input.parentId) await requireRole(db, actor, input.parentId, 'admin');
   else requireSystemAdmin(actor);
+  if (!db.vocabulary.workspaceKind(input.kind)) throw invalid(`Unknown workspace kind "${input.kind}"`);
   return db.tx(async (tx) => {
     const { rows } = await tx.query<{ id: string }>(
       'insert into workspaces (parent_id, name, kind) values ($1, $2, $3) returning id',
@@ -147,11 +148,11 @@ export async function listTypesIn(db: Queryable, workspaceId: string): Promise<O
     `select ${CUSTOM_COLUMNS} from custom_types where workspace_id = $1 order by label`,
     [workspaceId],
   );
-  return [...BUILT_IN_TYPES, ...rows];
+  return [...db.vocabulary.types, ...rows];
 }
 
 export async function findType(db: Queryable, workspaceId: string, key: string): Promise<ObjectType> {
-  const builtIn = builtInType(key);
+  const builtIn = db.vocabulary.type(key);
   if (builtIn) return builtIn;
   const { rows } = await db.query<ObjectType>(
     `select ${CUSTOM_COLUMNS} from custom_types where workspace_id = $1 and key = $2`,
@@ -170,7 +171,7 @@ export async function saveType(
   input: { label: string; fields: FieldDef[]; expectedVersion: number },
 ): Promise<ObjectType> {
   await requireRole(db, actor, workspaceId, 'admin');
-  if (builtInType(key)) throw conflict('Built-in types cannot be changed');
+  if (db.vocabulary.type(key)) throw conflict('Built-in types cannot be changed');
   return db.tx(async (tx) => {
     const current = (
       await tx.query<ObjectType>(

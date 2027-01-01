@@ -6,9 +6,6 @@ import {
   type Opinion,
   type PlanRole,
   type ReviewState,
-  RELATIONSHIP_KINDS,
-  canAccess,
-  levelsUpTo,
 } from '@military/domain';
 import * as Y from 'yjs';
 import { type Actor, type Role, requireRole, visible } from './access.ts';
@@ -121,7 +118,7 @@ async function reviewRows(db: Queryable, actor: Actor, where: string, params: un
      left join users d on d.id = r.decided_by
      where ${where} and r.level = any($${n + 1}::text[]) and r.caveats <@ $${n + 2}::text[]
      order by r.submitted_at desc, r.id`,
-    [...params, levelsUpTo(actor.level), actor.caveats, actor.id],
+    [...params, db.vocabulary.levelsUpTo(actor.level), actor.caveats, actor.id],
   );
   return rows;
 }
@@ -168,8 +165,6 @@ async function snapshotVersion(db: Queryable, live: Live, actor: Actor, id: stri
   return live.saveVersion(actor, id, kind, note);
 }
 
-const KINDS = new Map(RELATIONSHIP_KINDS.map((k) => [k.key, k]));
-
 /**
  * Follows the relationships that carry impact: "down" finds what may need review if `start` changes, as the impact
  * analysis does; "up" finds what `start` depends on. With an actor, only relationships whose two ends they may see are
@@ -180,7 +175,7 @@ async function traverse(db: Queryable, start: string, direction: 'down' | 'up', 
   let frontier = new Set([start]);
   while (frontier.size > 0) {
     const params: unknown[] = [[...frontier]];
-    const ends = actor ? `and ${visible(actor, 'f', params)} and ${visible(actor, 't', params)}` : '';
+    const ends = actor ? `and ${visible(db, actor, 'f', params)} and ${visible(db, actor, 't', params)}` : '';
     const { rows } = await db.query<{ kind: string; from_id: string; to_id: string }>(
       `select r.kind, r.from_id, r.to_id from relationships r join objects f on f.id = r.from_id join objects t on t.id = r.to_id
        where r.removed_at is null and (r.from_id = any($1::uuid[]) or r.to_id = any($1::uuid[])) ${ends}
@@ -189,7 +184,7 @@ async function traverse(db: Queryable, start: string, direction: 'down' | 'up', 
     );
     const next = new Set<string>();
     for (const edge of rows) {
-      const affects = KINDS.get(edge.kind)?.affects;
+      const affects = db.vocabulary.relationship(edge.kind)?.affects;
       if (!affects) continue;
       const [source, target] = affects === 'to' ? [edge.from_id, edge.to_id] : [edge.to_id, edge.from_id];
       const [from, to] = direction === 'down' ? [source, target] : [target, source];
@@ -203,9 +198,9 @@ async function traverse(db: Queryable, start: string, direction: 'down' | 'up', 
 }
 
 /** Like `visible`, but keeps deleted items, so a baseline can show that one was removed. */
-function readable(actor: Actor, alias: string, params: unknown[]): string {
+function readable(db: Queryable, actor: Actor, alias: string, params: unknown[]): string {
   const start = params.length;
-  params.push(levelsUpTo(actor.level), actor.caveats, actor.id);
+  params.push(db.vocabulary.levelsUpTo(actor.level), actor.caveats, actor.id);
   return `(${alias}.level = any($${start + 1}::text[]) and ${alias}.caveats <@ $${start + 2}::text[]
     and exists (select 1 from memberships vm where vm.workspace_id = ${alias}.workspace_id and vm.user_id = $${start + 3}::uuid))`;
 }
@@ -226,7 +221,7 @@ async function baselineOf(db: Queryable, live: Live, actor: Actor, row: ReviewRo
        exists (select 1 from relationships x where x.kind = 'in_plan' and x.from_id = b.object_id and x.to_id = $2
                and x.slot = b.slot and x.removed_at is null) as still_in
      from baseline_items b join objects o on o.id = b.object_id
-     where b.review_id = $1 and ${readable(actor, 'o', params)}
+     where b.review_id = $1 and ${readable(db, actor, 'o', params)}
      order by o.title, o.id`,
     params,
   );
@@ -245,7 +240,7 @@ async function baselineOf(db: Queryable, live: Live, actor: Actor, row: ReviewRo
   const { rows: now } = await db.query<ObjectRow & { slot: string; after: boolean }>(
     `select x.slot, x.created_at > $3 as after, ${OBJECT_COLUMNS}
      from relationships x join objects o on o.id = x.from_id
-     where x.kind = 'in_plan' and x.to_id = $2 and x.removed_at is null and ${visible(actor, 'o', nowParams)}
+     where x.kind = 'in_plan' and x.to_id = $2 and x.removed_at is null and ${visible(db, actor, 'o', nowParams)}
        and not exists (select 1 from baseline_items b where b.review_id = $1 and b.object_id = x.from_id and b.slot = x.slot)
      order by x.created_at, x.id`,
     nowParams,
@@ -263,7 +258,7 @@ async function dependencyChanges(db: Queryable, actor: Actor, row: ReviewRow) {
   const params: unknown[] = [ids, row.submitted_at];
   const { rows } = await db.query<ObjectRow & { changed_at: Date }>(
     `select ${OBJECT_COLUMNS}, greatest(o.updated_at, o.content_changed_at) as changed_at from objects o
-     where o.id = any($1::uuid[]) and (o.updated_at > $2 or o.content_changed_at > $2) and ${visible(actor, 'o', params)}
+     where o.id = any($1::uuid[]) and (o.updated_at > $2 or o.content_changed_at > $2) and ${visible(db, actor, 'o', params)}
      order by changed_at desc`,
     params,
   );
@@ -386,7 +381,7 @@ export async function submit(db: Db, actor: Actor, live: Live, planId: string, i
   );
   const approver = approvers[0];
   if (!approver) throw invalid("Name the plan's approver first");
-  if (!approver.member || !canAccess(approver, item.marking)) throw invalid('The approver is not cleared to see this item');
+  if (!approver.member || !db.vocabulary.canAccess(approver, item.marking)) throw invalid('The approver is not cleared to see this item');
   const open = await reviewRows(db, actor, `r.plan_id = $1 and r.object_id = $2 and r.state = 'in_review'`, [planId, item.id]);
   if (open.length > 0) throw conflict('This is already in review');
 
@@ -396,7 +391,7 @@ export async function submit(db: Db, actor: Actor, live: Live, planId: string, i
   const baseline: { slot: string; id: string; revision: number; version: number | null }[] = [];
   if (item.id === planId) {
     for (const o of await outputs(db, actor, planId)) {
-      if (!canAccess(approver, o.object.marking)) continue;
+      if (!db.vocabulary.canAccess(approver, o.object.marking)) continue;
       const version = isArtifact(o.object.type)
         ? await snapshotVersion(db, live, actor, o.object.id, o.object.type, 'Submitted with the plan for approval')
         : null;
@@ -585,7 +580,7 @@ export async function withdraw(db: Db, actor: Actor, live: Live, reviewId: strin
 
 /** Reviews in progress that need the actor: as approver, or as a reviewer who has not given an opinion. */
 export async function waiting(db: Db, actor: Actor) {
-  const params: unknown[] = [actor.id, levelsUpTo(actor.level), actor.caveats];
+  const params: unknown[] = [actor.id, db.vocabulary.levelsUpTo(actor.level), actor.caveats];
   const { rows } = await db.query<{
     id: string; plan_id: string; plan_title: string; object_id: string; object_title: string; workspace_id: string;
     as_approver: boolean; submitter: string; submitted_at: Date; level: Level; caveats: string[];
@@ -596,7 +591,7 @@ export async function waiting(db: Db, actor: Actor) {
        o.level as object_level, o.caveats as object_caveats
      from reviews r join objects o on o.id = r.object_id join objects p on p.id = r.plan_id join users s on s.id = r.submitted_by
      where r.state = 'in_review' and r.level = any($2::text[]) and r.caveats <@ $3::text[]
-       and ${visible(actor, 'o', params)} and ${visible(actor, 'p', params)}
+       and ${visible(db, actor, 'o', params)} and ${visible(db, actor, 'p', params)}
        and (r.approver_id = $1 or (
          exists (select 1 from plan_roles pr where pr.plan_id = r.plan_id and pr.user_id = $1 and pr.role = 'reviewer')
          and not exists (select 1 from review_opinions ro where ro.review_id = r.id and ro.user_id = $1)))
@@ -666,9 +661,9 @@ export async function flagChanges(db: Db, live: Live, ids: string[], by: string 
         [people, r.workspace_id],
       );
       const cleared = users.filter((u) =>
-        canAccess(u, { level: r.level, caveats: r.caveats }) &&
-        canAccess(u, { level: r.object_level, caveats: r.object_caveats }) &&
-        canAccess(u, { level: r.cause_level, caveats: r.cause_caveats }));
+        db.vocabulary.canAccess(u, { level: r.level, caveats: r.caveats }) &&
+        db.vocabulary.canAccess(u, { level: r.object_level, caveats: r.object_caveats }) &&
+        db.vocabulary.canAccess(u, { level: r.cause_level, caveats: r.cause_caveats }));
       if (cleared.length === 0) continue;
       const { rows: told } = await db.query<{ user_id: string }>(
         `insert into notifications (user_id, review_id, actor_id, reason, event, cause_id)

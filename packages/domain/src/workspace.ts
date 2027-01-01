@@ -4,5 +4,18 @@ export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
 export const hasRole = (held: WorkspaceRole, minimum: WorkspaceRole): boolean =>
   WORKSPACE_ROLES.indexOf(held) >= WORKSPACE_ROLES.indexOf(minimum);
 
-export const WORKSPACE_KINDS = ['organization', 'command', 'operation', 'exercise', 'planning_team', 'project'] as const;
-export type WorkspaceKind = (typeof WORKSPACE_KINDS)[number];
+/** A kind of workspace's key. Which kinds exist comes from the vocabulary; see vocabulary.ts. */
+export type WorkspaceKind = string;
+export interface WorkspaceKindDef {
+  key: WorkspaceKind;
+  label: string;
+}
+
+export const MILITARY_WORKSPACE_KINDS: WorkspaceKindDef[] = [
+  { key: 'organization', label: 'Organization' },
+  { key: 'command', label: 'Command' },
+  { key: 'operation', label: 'Operation' },
+  { key: 'exercise', label: 'Exercise' },
+  { key: 'planning_team', label: 'Planning team' },
+  { key: 'project', label: 'Project' },
+];

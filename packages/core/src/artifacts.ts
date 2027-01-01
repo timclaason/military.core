@@ -1,5 +1,5 @@
 import { type ArtifactKind, coaParts, initialContent, isArtifact, plainText, referencedIds, replaceContent, scopeDocument } from '@military/content';
-import { type Level, type Marking, combineMarkings, isDowngrade, levelsUpTo } from '@military/domain';
+import { type Level, type Marking, BLANK_TEMPLATE } from '@military/domain';
 import * as Y from 'yjs';
 import { type Actor, requireRole, visible } from './access.ts';
 import { audit } from './audit.ts';
@@ -54,10 +54,13 @@ export async function createArtifact(
   plan?: { id: string; hHour?: string | undefined },
 ): Promise<PlanObject> {
   let content: Uint8Array | undefined;
+  const template = input.template ?? BLANK_TEMPLATE;
+  const outline = input.type === 'document' ? db.vocabulary.template(template)?.outline : [];
+  if (!outline || (input.type !== 'document' && template !== BLANK_TEMPLATE)) throw invalid(`Unknown template "${template}"`);
   if (input.copyFrom) {
     const source = await getObject(db, actor, input.copyFrom);
     if (source.type !== input.type) throw invalid(`Only another ${input.type} can be copied`);
-    if (isDowngrade(source.marking, input.marking)) throw invalid('A copy cannot have a lower marking than its source');
+    if (db.vocabulary.isDowngrade(source.marking, input.marking)) throw invalid('A copy cannot have a lower marking than its source');
     content = await live.withRoom(source.id, input.type, (doc) => {
       // Comments stay with the original, and rebuilding leaves its editing history behind.
       const copy = new Y.Doc();
@@ -65,9 +68,7 @@ export async function createArtifact(
       return Y.encodeStateAsUpdate(copy);
     });
   } else {
-    content = initialContent(input.type, input.template);
-    if (!content) throw invalid(`Unknown template "${input.template}"`);
-    content = fitToPlan(input.type, content, plan);
+    content = fitToPlan(input.type, initialContent(input.type, outline), plan);
   }
   const { template: _, copyFrom: __, ...object } = input;
   const created = await db.tx((tx) => createObjectIn(tx, actor, { ...object, data: {} }, content));
@@ -99,7 +100,7 @@ export async function storeIndex(db: Db, actor: Actor, id: string, text: string,
     const added = await tx.query<{ to_id: string }>(
       `insert into relationships (kind, from_id, to_id, created_by)
        select 'references', $1::uuid, o.id, $2::uuid from objects o
-       where o.id = any($3::uuid[]) and o.id <> $1::uuid and ${visible(actor, 'o', params)}
+       where o.id = any($3::uuid[]) and o.id <> $1::uuid and ${visible(db, actor, 'o', params)}
        on conflict do nothing returning to_id`,
       params,
     );
@@ -167,7 +168,7 @@ export async function listVersions(db: Queryable, actor: Actor, id: string) {
        array(select u.display_name from users u where u.id = any(v.contributors) order by 1) as authors
      from artifact_versions v where v.object_id = $1 and v.level = any($2::text[]) and v.caveats <@ $3::text[]
      order by v.version desc`,
-    [id, levelsUpTo(actor.level), actor.caveats],
+    [id, db.vocabulary.levelsUpTo(actor.level), actor.caveats],
   );
   return rows.map((r) => ({
     version: r.version,
@@ -182,7 +183,7 @@ export async function loadVersion(db: Queryable, actor: Actor, id: string, versi
   const { rows } = await db.query<{ data: Uint8Array; level: Level; caveats: string[] }>(
     `select data, level, caveats from artifact_versions
      where object_id = $1 and version = $2 and level = any($3::text[]) and caveats <@ $4::text[]`,
-    [id, version, levelsUpTo(actor.level), actor.caveats],
+    [id, version, db.vocabulary.levelsUpTo(actor.level), actor.caveats],
   );
   if (!rows[0]) throw notFound('Version');
   return { doc: toDoc([new Uint8Array(rows[0].data)]), marking: { level: rows[0].level, caveats: rows[0].caveats } };
@@ -202,8 +203,8 @@ export async function restoreVersion(db: Db, actor: Actor, live: Live, id: strin
   await db.tx(async (tx) => {
     const current = await lockForEdit(tx, actor, id);
     // Restored content must not end up under a lower marking than it had.
-    const marking = combineMarkings([current.marking, old.marking]);
-    if (isDowngrade(marking, current.marking)) {
+    const marking = db.vocabulary.combineMarkings([current.marking, old.marking]);
+    if (db.vocabulary.isDowngrade(marking, current.marking)) {
       await saveRevision(tx, actor, current, { ...current, marking }, 'object.updated', `Restored content version ${version}`);
     }
     await audit(tx, {

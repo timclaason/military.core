@@ -3,8 +3,10 @@
  * access, and does the work. Use them to build your own server, jobs or tools on the same rules.
  *
  * Every query that returns plan items goes through `visible()`, and every change is written to the audit log.
+ * The installation's terms come from the vocabulary given to `connect`, MILITARY unless another is given.
  */
-export { type Db, type Queryable, connect, migrate } from './db.ts';
+export { type ConnectOptions, type Db, type Queryable, connect, migrate } from './db.ts';
+export { type UndefinedTerm, requireDefinedTerms, undefinedTerms } from './terms.ts';
 export { type Actor, type Role, requireMarkingAccess, requireRole, requireSystemAdmin, visible } from './access.ts';
 export { ApiError, conflict, forbidden, invalid, notFound } from './errors.ts';
 export { type AuditEntry, audit, listAudit, verifyAudit } from './audit.ts';

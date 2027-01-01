@@ -4,7 +4,7 @@
  * service does not return. Nothing here runs.
  */
 import type * as Api from '@military/api';
-import type { ObjectType, RelationshipKind } from '@military/domain';
+import type { ObjectType } from '@military/domain';
 import type { Actor } from '../src/access.ts';
 import type * as admin from '../src/admin.ts';
 import type * as artifacts from '../src/artifacts.ts';
@@ -90,7 +90,6 @@ export type Checked = [
   Exact<Api.Review, Returns<typeof reviews.withdraw>>,
   Exact<Api.ReviewChanges, Returns<typeof reviews.reviewChanges>>,
   Exact<Api.Waiting[], Returns<typeof reviews.waiting>>,
-  Exact<RelationshipKind[], Wire<RelationshipKind[]>>,
   Exact<Api.Related[], Returns<typeof relationships.listRelationships>>,
   Exact<Api.Impact, Returns<typeof relationships.analyzeImpact>>,
   Exact<Api.Relationship, Returns<typeof relationships.createRelationship>>,

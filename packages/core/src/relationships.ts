@@ -1,4 +1,4 @@
-import { type RelationshipKind, RELATIONSHIP_KINDS, allowsEndpoints, relationshipKind } from '@military/domain';
+import { type RelationshipKind, allowsEndpoints } from '@military/domain';
 import { type Actor, requireRole, visible } from './access.ts';
 import { audit } from './audit.ts';
 import type { Db, Queryable } from './db.ts';
@@ -19,7 +19,7 @@ async function edgesTouching(db: Queryable, actor: Actor, ids: string[]): Promis
     `select r.id, r.kind, r.from_id as "from", r.to_id as "to"
      from relationships r join objects f on f.id = r.from_id join objects t on t.id = r.to_id
      where r.removed_at is null and (r.from_id = any($1::uuid[]) or r.to_id = any($1::uuid[]))
-       and ${visible(actor, 'f', params)} and ${visible(actor, 't', params)}
+       and ${visible(db, actor, 'f', params)} and ${visible(db, actor, 't', params)}
      order by r.created_at, r.id`,
     params,
   );
@@ -29,7 +29,7 @@ async function edgesTouching(db: Queryable, actor: Actor, ids: string[]): Promis
 async function objectsById(db: Queryable, actor: Actor, ids: string[]): Promise<Map<string, PlanObject>> {
   const params: unknown[] = [ids];
   const { rows } = await db.query<Parameters<typeof toObject>[0]>(
-    `select ${OBJECT_COLUMNS} from objects o where o.id = any($1::uuid[]) and ${visible(actor, 'o', params)}`,
+    `select ${OBJECT_COLUMNS} from objects o where o.id = any($1::uuid[]) and ${visible(db, actor, 'o', params)}`,
     params,
   );
   return new Map(rows.map((r) => [r.id, toObject(r)]));
@@ -68,7 +68,7 @@ export async function createRelationship(
   actor: Actor,
   input: { kind: string; from: string; to: string },
 ): Promise<Edge> {
-  const kind = relationshipKind(input.kind);
+  const kind = db.vocabulary.relationship(input.kind);
   if (!kind) throw invalid(`Unknown relationship kind "${input.kind}"`);
   if (kind.automatic) throw invalid(`"${kind.label}" is changed in ${kind.changedIn ?? 'the application'}`);
   if (input.from === input.to) throw invalid('An object cannot be related to itself');
@@ -112,7 +112,7 @@ export async function removeRelationship(db: Db, actor: Actor, id: string): Prom
     const from = ends.get(rows[0].from_id);
     if (!from || ends.size < 2) throw notFound('Relationship');
     await requireRole(tx, actor, from.workspaceId, 'editor');
-    const kind = relationshipKind(rows[0].kind);
+    const kind = tx.vocabulary.relationship(rows[0].kind);
     if (kind?.automatic) throw invalid(`Change this in ${kind.changedIn ?? 'the application'} instead`);
     await tx.query('update relationships set removed_at = now(), removed_by = $2 where id = $1', [id, actor.id]);
     await audit(tx, {
@@ -129,14 +129,13 @@ export async function removeRelationship(db: Db, actor: Actor, id: string): Prom
 /** Finds everything that may need review if the object changes, nearest first. */
 export async function analyzeImpact(db: Db, actor: Actor, objectId: string) {
   await getObject(db, actor, objectId);
-  const kinds = new Map(RELATIONSHIP_KINDS.map((k) => [k.key, k]));
   const found = new Map<string, { depth: number; via: { kind: string; objectId: string } }>();
   let frontier = new Set([objectId]);
   for (let depth = 1; frontier.size > 0; depth += 1) {
     const next = new Set<string>();
     for (const edge of await edgesTouching(db, actor, [...frontier])) {
-      // A kind removed by a fork may still have stored relationships; they carry no impact.
-      const affects = kinds.get(edge.kind)?.affects;
+      // A kind the vocabulary no longer has may still have stored relationships; they carry no impact.
+      const affects = db.vocabulary.relationship(edge.kind)?.affects;
       if (!affects) continue;
       const [source, target] = affects === 'to' ? [edge.from, edge.to] : [edge.to, edge.from];
       if (!frontier.has(source) || target === objectId || found.has(target)) continue;

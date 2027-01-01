@@ -193,11 +193,8 @@ export const BASIC_PROCESS: ProcessDef = {
   ],
 };
 
-export const BUILT_IN_PROCESSES: ProcessDef[] = [MDMP, BASIC_PROCESS];
-/** Forks can change the default by editing this line. */
-export const DEFAULT_PROCESS = MDMP.key;
-
-export const builtInProcess = (key: string): ProcessDef | undefined => BUILT_IN_PROCESSES.find((p) => p.key === key);
+/** The processes of the military vocabulary, default first; see vocabulary.ts. */
+export const MILITARY_PROCESSES: ProcessDef[] = [MDMP, BASIC_PROCESS];
 
 export const processSlots = (process: Pick<ProcessDef, 'steps'>): SlotDef[] => process.steps.flatMap((s) => s.outputs);
 export const findSlot = (process: Pick<ProcessDef, 'steps'>, key: string): SlotDef | undefined =>
@@ -241,6 +238,16 @@ export function processProblems(process: Pick<ProcessDef, 'steps'>, typeExists: 
     }
   }
   return problems;
+}
+
+/**
+ * Slots that name a template the installation does not have. Documents use document templates; other content
+ * can only start blank.
+ */
+export function slotTemplateProblems(process: Pick<ProcessDef, 'steps'>, documentTemplate: (key: string) => boolean): string[] {
+  return processSlots(process)
+    .filter((o) => o.template !== undefined && (o.type === 'document' ? !documentTemplate(o.template) : o.template !== 'blank'))
+    .map((o) => `Slot "${o.key}" uses unknown template "${o.template}"`);
 }
 
 /**

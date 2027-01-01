@@ -1,5 +1,5 @@
 import type { Value } from '@military/content';
-import { type ObjectType, formatField } from '@military/domain';
+import type { ObjectType, Vocabulary } from '@military/domain';
 import { createContext, useContext, useEffect } from 'react';
 import type { PlanObject } from '@military/api';
 
@@ -28,9 +28,10 @@ export function usePlan(ids: string[] = []): Plan {
 
 export const fieldsOf = (plan: Plan, type: string) => plan.types.find((t) => t.key === type)?.fields ?? [];
 
-export function fieldText(plan: Plan, object: PlanObject, field: string): string {
+/** A field's value as text, formatted as the vocabulary says (times, for example). */
+export function fieldText(vocabulary: Pick<Vocabulary, 'formatField'>, plan: Plan, object: PlanObject, field: string): string {
   if (field === 'title') return object.title;
-  return formatField(fieldsOf(plan, object.type).find((f) => f.key === field), object.data[field]);
+  return vocabulary.formatField(fieldsOf(plan, object.type).find((f) => f.key === field), object.data[field]);
 }
 
 export function planValue(plan: Plan, id: string, field: string): Value | undefined {

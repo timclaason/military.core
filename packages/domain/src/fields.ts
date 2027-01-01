@@ -97,10 +97,20 @@ export function formatDtg(value: string): string {
   return `${two(d.getUTCDate())}${two(d.getUTCHours())}${two(d.getUTCMinutes())}Z${MONTHS[d.getUTCMonth()]}${two(d.getUTCFullYear() % 100)}`;
 }
 
+/** How times are shown: as date-time groups (`dtg`), or as ISO 8601 dates and times in UTC (`iso`), such as 2027-03-12 06:00Z. */
+export type DateTimeStyle = 'dtg' | 'iso';
+export const DATE_TIME_STYLES = ['dtg', 'iso'] as const satisfies readonly DateTimeStyle[];
+
+export function formatDateTime(value: string, style: DateTimeStyle = 'dtg'): string {
+  if (style === 'dtg') return formatDtg(value);
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? value : `${d.toISOString().slice(0, 10)} ${d.toISOString().slice(11, 16)}Z`;
+}
+
 /** Text for a stored field value, as shown in documents and exports. */
-export function formatField(field: FieldDef | undefined, value: unknown): string {
+export function formatField(field: FieldDef | undefined, value: unknown, style: DateTimeStyle = 'dtg'): string {
   if (value === undefined || value === null) return '';
-  if (field?.kind === 'datetime') return formatDtg(String(value));
+  if (field?.kind === 'datetime') return formatDateTime(String(value), style);
   if (field?.kind === 'geometry') return geometryProblem(value) ? '' : measure(value as Geometry);
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   return typeof value === 'number' ? value.toLocaleString('en-US') : String(value);

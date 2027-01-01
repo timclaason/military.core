@@ -1,9 +1,9 @@
 // Runs a host server and a script using only the installed packages. See scripts/check-packages.ts.
 import { bodies, FRAME } from '@military/api';
-import { LiveClient, RequestError, collaborators, createClient } from '@military/client';
+import { LiveClient, RequestError, collaborators, createClient, loadVocabulary } from '@military/client';
 import { ARTIFACT_KINDS } from '@military/content/kinds';
-import { connect, migrate, findUser, workspaces } from '@military/core';
-import { mgrsToPosition, positionToMgrs } from '@military/domain';
+import { connect, migrate, findUser, undefinedTerms, workspaces } from '@military/core';
+import { MILITARY, defineVocabulary, mgrsToPosition, positionToMgrs } from '@military/domain';
 import { militaryApi } from '@military/fastify';
 import Fastify from 'fastify';
 
@@ -19,6 +19,7 @@ await db.query("insert into users (subject, display_name, level, caveats, is_sys
 const ada = await findUser(db, 'ada');
 const ws = await workspaces.createWorkspace(db, ada, { name: 'Consumer', kind: 'exercise' });
 check(ws.role === 'admin', 'core services work directly');
+check((await undefinedTerms(db)).length === 0, 'the stored terms are all in the vocabulary');
 
 const app = Fastify();
 app.get('/mine', async () => 'host route');
@@ -28,6 +29,7 @@ const baseUrl = await app.listen({ port: 0, host: '127.0.0.1' });
 const client = createClient({ baseUrl, credentials: { kind: 'dev', user: () => 'ada' } });
 check((await client.request('GET', '/me')).displayName === 'Ada', 'client talks to the plugin');
 check((await fetch(`${baseUrl}/mine`).then((r) => r.text())) === 'host route', 'host routes still served');
+check((await loadVocabulary(client)).defaultProcess === 'mdmp', 'the client loads the vocabulary');
 const refused = await client.request('POST', '/objects', {}).catch((e) => e);
 check(refused instanceof RequestError && refused.issues.length > 0, 'refusals carry field problems');
 
@@ -46,4 +48,12 @@ a.close(left); b.close(right);
 a.stop(); b.stop();
 await app.close();
 await db.close();
+
+const civil = defineVocabulary({ ...MILITARY.toJSON(), levels: [{ name: 'OFFICIAL', background: '#1d70b8', color: '#fff' }], workspaceKinds: [{ key: 'agency', label: 'Agency' }] });
+const own = await connect({ vocabulary: civil });
+await migrate(own);
+await own.query("insert into users (subject, display_name, level, is_system_admin) values ('bo', 'Bo', 'OFFICIAL', true)");
+const agency = await workspaces.createWorkspace(own, await findUser(own, 'bo'), { name: 'Agency', kind: 'agency' });
+check(agency.kind === 'agency', 'core runs on a vocabulary of its own');
+await own.close();
 console.log('all runtime checks passed');

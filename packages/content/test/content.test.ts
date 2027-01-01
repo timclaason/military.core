@@ -4,9 +4,10 @@ import {
   BODY, MAX_OPTIONS, addOptions, documentText, missingOptions, scopeDocument, walk,
   type Value, BASE, coaParts, coaProblems, decisionGroups, deleteBranch, dtgAt, effectiveSteps, formatHour, legsOf, parseHour, readCoa, stateAt,
   addOption, evaluate, matrixParts, matrixReferences, readMatrix, removeLine, resultSummary, scoreKey, sensitivity, sensitivityText,
-  DOCUMENT_TEMPLATES, addLayer, deleteLayer, importGeoJson, mapParts, readMap, FormulaError, cellKey, columnName, deleteLines, evaluateSheet, formatResult, initialContent,
+  addLayer, deleteLayer, importGeoJson, mapParts, readMap, FormulaError, cellKey, columnName, deleteLines, evaluateSheet, formatResult, initialContent,
   insertLines, isPortable, plainText, readSheet, referencedIds, replaceContent, sheetParts, shiftFormula, toDisplayer, toStored,
 } from '../src/index.ts';
+import { MILITARY_TEMPLATES } from '@military/domain';
 
 function sheet(cells: Record<string, string>) {
   const doc = new Y.Doc();
@@ -41,6 +42,13 @@ test.each([
 ])('%s', (formula, expected) => {
   expect(calc(formula, { A1: '1', A2: '2', A3: '3', B1: 'Ready', B2: 'Hold' })).toBe(expected);
 });
+
+const opening = (key: string) => MILITARY_TEMPLATES.find((t) => t.key === key)!.outline;
+const loaded = (update: Uint8Array) => {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, update);
+  return doc;
+};
 
 test('cycles are reported instead of looping', () => {
   const s = sheet({ A1: '=B1', B1: '=C1+1', C1: '=A1', D1: '=A1', E1: '=E1' });
@@ -114,11 +122,10 @@ test('number display', () => {
 });
 
 test('templates build, and restoring makes content match', () => {
-  for (const t of DOCUMENT_TEMPLATES) expect(initialContent('document', t.key)).toBeDefined();
-  expect(initialContent('document', 'nope')).toBeUndefined();
+  for (const t of MILITARY_TEMPLATES) expect(loaded(initialContent('document', t.outline)).getXmlFragment(BODY).length).toBe(t.outline.length);
   const load = (template: string) => {
     const doc = new Y.Doc();
-    Y.applyUpdate(doc, initialContent('document', template)!);
+    Y.applyUpdate(doc, initialContent('document', opening(template)));
     return doc;
   };
   const [target, source] = [load('warno'), load('opord')];
@@ -327,7 +334,7 @@ describe('decision matrices', () => {
 describe('documents in a plan', () => {
   const order = () => {
     const doc = new Y.Doc();
-    Y.applyUpdate(doc, initialContent('document', 'opord')!);
+    Y.applyUpdate(doc, initialContent('document', opening('opord')));
     return doc;
   };
   const nodes = (doc: Y.Doc, name: string) => [...walk(doc.getXmlFragment(BODY))].filter((n) => n.nodeName === name);

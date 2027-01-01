@@ -1,4 +1,4 @@
-import { type Level, type Marking, levelsUpTo } from '@military/domain';
+import { type Level, type Marking } from '@military/domain';
 import { type Actor, requireRole, visible } from './access.ts';
 import { audit } from './audit.ts';
 import type { Db } from './db.ts';
@@ -27,7 +27,7 @@ export async function listComments(db: Db, actor: Actor, objectId: string) {
      from comments c join users u on u.id = c.author_id left join users r on r.id = c.resolved_by
      where c.object_id = $1 and c.level = any($2::text[]) and c.caveats <@ $3::text[]
      order by c.created_at, c.id`,
-    [objectId, levelsUpTo(actor.level), actor.caveats],
+    [objectId, db.vocabulary.levelsUpTo(actor.level), actor.caveats],
   );
   return rows.map((r) => ({
     id: r.id,
@@ -62,7 +62,7 @@ export async function addComment(db: Db, actor: Actor, objectId: string, input: 
       const { rows } = await tx.query(
         `select 1 from comments where id = $1 and object_id = $2 and thread_id is null
          and level = any($3::text[]) and caveats <@ $4::text[]`,
-        [input.threadId, objectId, levelsUpTo(actor.level), actor.caveats],
+        [input.threadId, objectId, db.vocabulary.levelsUpTo(actor.level), actor.caveats],
       );
       if (rows.length === 0) throw notFound('Thread');
     }
@@ -102,7 +102,7 @@ export async function setResolved(db: Db, actor: Actor, commentId: string, resol
   return db.tx(async (tx) => {
     const { rows } = await tx.query<{ object_id: string; thread_id: string | null }>(
       'select object_id, thread_id from comments where id = $1 and level = any($2::text[]) and caveats <@ $3::text[] for update',
-      [commentId, levelsUpTo(actor.level), actor.caveats],
+      [commentId, db.vocabulary.levelsUpTo(actor.level), actor.caveats],
     );
     if (!rows[0]) throw notFound('Comment');
     const object = await getObject(tx, actor, rows[0].object_id).catch(() => {
@@ -127,7 +127,7 @@ export async function setResolved(db: Db, actor: Actor, commentId: string, resol
 }
 
 export async function listInbox(db: Db, actor: Actor) {
-  const params: unknown[] = [actor.id, levelsUpTo(actor.level), actor.caveats];
+  const params: unknown[] = [actor.id, db.vocabulary.levelsUpTo(actor.level), actor.caveats];
   const object = (r: { object_id: string; workspace_id: string; title: string; object_level: Level; object_caveats: string[] }) => ({
     id: r.object_id,
     workspaceId: r.workspace_id,
@@ -143,11 +143,11 @@ export async function listInbox(db: Db, actor: Actor) {
        o.id as object_id, o.workspace_id, o.title, o.level as object_level, o.caveats as object_caveats
      from notifications n join comments c on c.id = n.comment_id join users u on u.id = c.author_id
      join objects o on o.id = c.object_id
-     where n.user_id = $1 and c.level = any($2::text[]) and c.caveats <@ $3::text[] and ${visible(actor, 'o', params)}
+     where n.user_id = $1 and c.level = any($2::text[]) and c.caveats <@ $3::text[] and ${visible(db, actor, 'o', params)}
      order by n.created_at desc limit 100`,
     params,
   );
-  const reviewParams: unknown[] = [actor.id, levelsUpTo(actor.level), actor.caveats];
+  const reviewParams: unknown[] = [actor.id, db.vocabulary.levelsUpTo(actor.level), actor.caveats];
   // Reviews carry the item's marking when submitted, so a notice is shown only if both it and the item are readable.
   const { rows: reviews } = await db.query<{
     id: string; reason: 'review_requested' | 'decided' | 'changed'; event: string; created_at: Date; read_at: Date | null;
@@ -159,9 +159,9 @@ export async function listInbox(db: Db, actor: Actor) {
        r.plan_id, case when n.cause_id <> r.object_id then c.title end as cause
      from notifications n join reviews r on r.id = n.review_id left join users u on u.id = n.actor_id
      join objects o on o.id = r.object_id left join objects c on c.id = n.cause_id
-     where n.user_id = $1 and r.level = any($2::text[]) and r.caveats <@ $3::text[] and ${visible(actor, 'o', reviewParams)}
+     where n.user_id = $1 and r.level = any($2::text[]) and r.caveats <@ $3::text[] and ${visible(db, actor, 'o', reviewParams)}
        -- A change notice is shown only while the reader can still see what changed.
-       and (n.cause_id is null or ${visible(actor, 'c', reviewParams)})
+       and (n.cause_id is null or ${visible(db, actor, 'c', reviewParams)})
      order by n.created_at desc limit 100`,
     reviewParams,
   );
