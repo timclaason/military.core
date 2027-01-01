@@ -26,7 +26,7 @@ One TypeScript application in layers, each usable without the ones below it:
 | --- | --- | --- |
 | `@military/domain` | | Types, markings, relationship rules, planning processes, validation |
 | `@military/content` | domain | Document, spreadsheet, map, course of action and decision matrix models, and formulas |
-| `@military/api` | domain, content | The API contract: request schemas, response types, the live editing protocol |
+| `@military/api` | domain, content | The API contract: the route table, request schemas, response types, the live editing protocol |
 | `@military/client` | api, domain | A client for the API and live editing, with no UI framework |
 | `@military/core` | domain, content, api | The services: access checks, plan items, plans, reviews, comments, audit, exports, live rooms, the database |
 | `@military/fastify` | api, core | The REST API, live editing socket and sign-in, as a Fastify plugin |
@@ -69,6 +69,7 @@ Live editing rooms (`Live`) accept any socket with the members in `LiveSocket`, 
 
 `packages/api` (`@military/api`) defines what the API accepts and returns, so other clients and servers can use it without the rest of the application:
 
+- **Routes** are one table, `routes` in `@military/api/routes`: each gives a method, a path, the names of its request schemas and its response type. The plugin registers every route from it with `handle`, which fails to compile when a handler returns something other than the route's response. The client sends requests with `client.call(routes.plan, { params: { id } })`, typed from the same entry. Each route's key is its OpenAPI operation ID. The table names schemas by key rather than holding them, so browser code can import it without loading Zod. `packages/fastify/test/routes.test.ts` checks that the plugin serves exactly the table.
 - **Requests** are Zod schemas (`bodies`, `queries`, `params`). The server validates with them and builds `/openapi.json` from them. `Body<'createObject'>` is what a client sends; `ParsedBody<'createObject'>` is what the server receives, with defaults filled in.
 - **Responses** are TypeScript types in their JSON form, with times as strings. `packages/core/test/contract.ts` checks at compile time that each service returns exactly those fields, so `npm run typecheck` fails when the server and the contract drift apart.
 - **The live editing protocol** (frame codes, events, the largest frame) and the header names are in `@military/api/protocol`, which has no dependencies. Browser code imports values from there so Zod stays out of the bundle; types can come from the package root.

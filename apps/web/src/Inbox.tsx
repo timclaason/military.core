@@ -1,7 +1,7 @@
 import type { Marking } from '@military/domain';
 import { useEffect, useState } from 'react';
 import { Mark, useLive } from '@military/react';
-import { type Notification, type Waiting, request, useLoad } from './api.ts';
+import { type Notification, type Waiting, call, routes, useLoad } from './api.ts';
 import { WaitingList } from './Review.tsx';
 
 /** One shared value, so that effects do not see a new empty list on every render. */
@@ -27,8 +27,8 @@ export function Inbox({ onOpen, onItems }: {
 }) {
   const live = useLive();
   const [shown, setShown] = useState(false);
-  const { data = NONE, reload } = useLoad(() => request<Notification[]>('GET', '/inbox'), []);
-  const { data: waiting = NOTHING, reload: reloadWaiting } = useLoad(() => request<Waiting[]>('GET', '/reviews/waiting'), []);
+  const { data = NONE, reload } = useLoad(() => call(routes.inbox), []);
+  const { data: waiting = NOTHING, reload: reloadWaiting } = useLoad(() => call(routes.waiting), []);
   useEffect(
     () => live.subscribe((e) => { if (e.t === 'inbox' || e.t === 'changed') { reload(); reloadWaiting(); } }),
     [live, reload, reloadWaiting],
@@ -38,7 +38,7 @@ export function Inbox({ onOpen, onItems }: {
     [shown, data, waiting, onItems],
   );
   const unread = data.filter((n) => !n.read);
-  const read = (ids: string[]) => request('POST', '/inbox/read', { ids }).then(reload, () => {});
+  const read = (ids: string[]) => call(routes.markRead, { body: { ids } }).then(reload, () => {});
   return (
     <div className="inbox">
       <button type="button" aria-expanded={shown} onClick={() => setShown(!shown)}>

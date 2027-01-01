@@ -1,4 +1,5 @@
-import type { MapSettings, PlanObject } from '@military/api';
+import type { PlanObject } from '@military/api';
+import { routes } from '@military/api/routes';
 /**
  * Plays a course of action on the map over time, and edits its timeline: moves, appearances and contingency branches.
  * The timeline never changes where an item is in the plan; it only says what the item does when this course is followed.
@@ -97,8 +98,8 @@ function sceneAt(timeline: ReturnType<typeof useTimeline>, t: number): Scene {
 
 /** A map that shows a scene, with symbols that move smoothly between frames. */
 function useSceneMap(container: RefObject<HTMLDivElement | null>, view: { center: Position; zoom: number } | undefined, onClick: (p: Position) => void) {
-  const { request } = useClient();
-  const settings = useLoad(() => request<MapSettings>('GET', '/map-settings'), []);
+  const { call } = useClient();
+  const settings = useLoad(() => call(routes.mapSettings), []);
   const [map, setMap] = useState<MapView>();
   const [error, setError] = useState('');
   const click = useRef(onClick);

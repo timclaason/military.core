@@ -1,6 +1,6 @@
 /** The app's connection to its own server. The client itself is @military/client; this sets up how it signs in. */
 import type { AuthSettings } from '@military/api';
-import { type Method, createClient } from '@military/client';
+import { type CallArgs, type Route, createClient } from '@military/client';
 
 // The API's types are defined once, in @military/api; they are re-exported here for the app's components.
 export type {
@@ -8,7 +8,7 @@ export type {
   PlanObject, PlanOutput, PlanPerson, PlanStep, PlanSummary, PlanView, Related, Review, ReviewChanges, Revision, SessionInfo,
   Version, Waiting, Workspace,
 } from '@military/api';
-export { RequestError } from '@military/client';
+export { RequestError, routes } from '@military/client';
 export { useLoad } from '@military/react';
 
 const USER_KEY = 'military.dev-user';
@@ -29,12 +29,12 @@ export const client = createClient({
   onSignedOut: () => sessionEvents.dispatchEvent(new Event('ended')),
 });
 
-export const request = <T,>(method: Method | string, path: string, body?: unknown): Promise<T> =>
-  client.request<T>(method as Method, path, body);
+/** Sends a request to a route in the table from @military/api: `call(routes.object, { params: { id } })`. */
+export const call = client.call;
 
 /** Saves a file through the browser, since a plain link could not carry the sign-in header. */
-export async function download(path: string): Promise<void> {
-  const { blob, filename } = await client.download(path);
+export async function download<R extends Route>(route: R, ...input: CallArgs<R>): Promise<void> {
+  const { blob, filename } = await client.download(route, ...input);
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
   link.download = filename ?? 'export';

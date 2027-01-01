@@ -3,7 +3,7 @@
  * change events. Content is a Yjs document; edits made while disconnected are sent on reconnection.
  * The protocol is described with FRAME in @military/api.
  */
-import type { LiveTicket } from '@military/api';
+import { routes } from '@military/api/routes';
 import { type LiveEvent, API_PREFIX, FRAME } from '@military/api/protocol';
 import { type Position, geometryProblem } from '@military/domain';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness';
@@ -88,7 +88,7 @@ export class LiveClient {
   async #connect(): Promise<void> {
     const attempt = (this.#attempt += 1);
     try {
-      const { ticket } = await this.#options.client.request<LiveTicket>('POST', '/live/ticket');
+      const { ticket } = await this.#options.client.call(routes.liveTicket);
       if (attempt !== this.#attempt) return;
       const Socket = this.#options.WebSocket ?? WebSocket;
       const socket = new Socket(this.#url(ticket));

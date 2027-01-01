@@ -1,11 +1,10 @@
-import type { UserName } from '@military/api';
-import type { Marking, ObjectType, Vocabulary } from '@military/domain';
+import type { Marking, Vocabulary } from '@military/domain';
 import { type ReactNode, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { AdminPage, adminRights } from './Admin.tsx';
 import { AccountMenu, SessionEnded, SessionKeeper, SignInPage, takeSignInMessage } from './Account.tsx';
 import {
-  type AuthSettings, type Me, type PlanObject, type SessionInfo, type Workspace,
-  RequestError, client, devUser, request, sessionEvents, setAuthMode, useLoad,
+  type Me, type PlanObject, type SessionInfo, type Workspace,
+  RequestError, client, devUser, call, routes, sessionEvents, setAuthMode, useLoad,
 } from './api.ts';
 import { CreateObject, Detail } from './Detail.tsx';
 import { Inbox } from './Inbox.tsx';
@@ -17,7 +16,7 @@ import { Banner, Mark, MilitaryProvider, type Plan, PlanContext, UnitSymbol, use
 const PAGE = 500;
 
 export function App() {
-  const settings = useLoad(() => request<AuthSettings>('GET', '/auth/config'), []);
+  const settings = useLoad(() => call(routes.authConfig), []);
   if (settings.error) return <main className="notice" role="alert">Cannot reach the API: {settings.error}</main>;
   if (!settings.data) return <main className="notice">Loading…</main>;
   setAuthMode(settings.data.mode);
@@ -36,8 +35,8 @@ function SignedInApp({ notice }: { notice: string | null }) {
   }, []);
   const me = useLoad(async () => {
     try {
-      const found = await request<Me>('GET', '/me');
-      setSession(await request<SessionInfo>('GET', '/session'));
+      const found = await call(routes.me);
+      setSession(await call(routes.session));
       return found;
     } catch (error) {
       if (error instanceof RequestError && error.status === 401) return null;
@@ -60,7 +59,7 @@ function SignedInApp({ notice }: { notice: string | null }) {
 }
 
 function DevApp() {
-  const users = useLoad(() => request<UserName[]>('GET', '/dev/users'), []);
+  const users = useLoad(() => call(routes.devUsers), []);
   const [subject, setSubject] = useState(devUser.get());
   if (users.error) return <main className="notice" role="alert">Cannot reach the API: {users.error}</main>;
   if (!users.data) return <main className="notice">Loading…</main>;
@@ -94,7 +93,7 @@ function Session({ switcher }: { switcher: ReactNode }) {
 
 function SessionView({ switcher, vocabulary }: { switcher: ReactNode; vocabulary: Vocabulary }) {
   const session = useLoad(
-    async () => ({ me: await request<Me>('GET', '/me'), workspaces: await request<Workspace[]>('GET', '/workspaces') }),
+    async () => ({ me: await call(routes.me), workspaces: await call(routes.workspaces) }),
     [],
   );
   const [location, go] = useLocation();
@@ -216,11 +215,11 @@ function Workbench({ me, workspace, route, go, onMarking }: {
   const [detail, setDetail] = useState(vocabulary.lowestMarking);
   const routeKey = JSON.stringify(route);
   useEffect(() => setDetail(vocabulary.lowestMarking), [routeKey, vocabulary]);
-  const types = useLoad(() => request<ObjectType[]>('GET', `/workspaces/${workspace.id}/types`), [workspace.id]);
-  const all = useLoad(() => request<PlanObject[]>('GET', `/objects?workspaceId=${workspace.id}&limit=${PAGE}`), [workspace.id]);
+  const types = useLoad(() => call(routes.types, { params: { id: workspace.id } }), [workspace.id]);
+  const all = useLoad(() => call(routes.objects, { query: { workspaceId: workspace.id, limit: PAGE } }), [workspace.id]);
   const found = useLoad(
     async () =>
-      q ? request<PlanObject[]>('GET', `/objects?workspaceId=${workspace.id}&limit=${PAGE}&q=${encodeURIComponent(q)}`) : null,
+      q ? call(routes.objects, { query: { workspaceId: workspace.id, limit: PAGE, q } }) : null,
     [workspace.id, q],
   );
 
@@ -228,7 +227,7 @@ function Workbench({ me, workspace, route, go, onMarking }: {
   const [extra, setExtra] = useState<Map<string, PlanObject | null>>(new Map());
   const want = useCallback((ids: string[]) => {
     for (const id of ids) {
-      request<PlanObject>('GET', `/objects/${id}`).then(
+      call(routes.object, { params: { id } }).then(
         (o) => setExtra((m) => new Map(m).set(id, o)),
         () => setExtra((m) => new Map(m).set(id, null)),
       );

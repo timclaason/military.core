@@ -4,6 +4,7 @@
  * service does not return. Nothing here runs.
  */
 import type * as Api from '@military/api';
+import type { Wire } from '@military/api';
 import type { ObjectType } from '@military/domain';
 import type { Actor } from '../src/access.ts';
 import type * as admin from '../src/admin.ts';
@@ -18,14 +19,6 @@ import type * as relationships from '../src/relationships.ts';
 import type * as reviews from '../src/reviews.ts';
 import type * as workspaces from '../src/workspaces.ts';
 
-/** A value as JSON.stringify sends it. */
-type Wire<T> = T extends Date
-  ? string
-  : T extends readonly (infer U)[]
-    ? Wire<U>[]
-    : T extends object
-      ? { [K in keyof T]: Wire<T[K]> }
-      : T;
 type Returns<F extends (...args: never[]) => unknown> = Wire<Awaited<ReturnType<F>>>;
 
 /**

@@ -1,7 +1,7 @@
 /** Signing in, the account menu, and keeping a session open while someone is using the app. */
 import { formatMarking } from '@military/domain';
 import { useEffect, useRef, useState } from 'react';
-import { type Me, type SessionInfo, request, sessionEvents } from './api.ts';
+import { type Me, type SessionInfo, call, routes, sessionEvents } from './api.ts';
 
 const MESSAGES: Record<string, string> = {
   signed_out: 'You have signed out.',
@@ -58,7 +58,7 @@ export function SessionEnded({ notice }: { notice: string | null }) {
 }
 
 export async function signOut(): Promise<void> {
-  const { redirect } = await request<{ redirect: string }>('POST', '/auth/logout');
+  const { redirect } = await call(routes.logout);
   location.assign(redirect);
 }
 
@@ -102,7 +102,7 @@ export function SessionKeeper({ initial, onInfo }: { initial: SessionInfo; onInf
   };
   const ping = () => {
     lastPing.current = Date.now();
-    void request<SessionInfo>('POST', '/session/activity').then(update, () => {});
+    void call(routes.sessionActivity).then(update, () => {});
   };
   useEffect(() => {
     const active = () => { if (Date.now() - lastPing.current > PING_MS) ping(); };
@@ -124,7 +124,7 @@ export function SessionKeeper({ initial, onInfo }: { initial: SessionInfo; onInf
   useEffect(() => {
     if (left > WARN_MS || now - checked.current < 30_000) return;
     checked.current = now;
-    void request<SessionInfo>('GET', '/session').then(update, () => {});
+    void call(routes.session).then(update, () => {});
   });
   useEffect(() => {
     if (left <= 0) sessionEvents.dispatchEvent(new Event('ended'));

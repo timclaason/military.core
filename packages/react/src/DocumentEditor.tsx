@@ -8,6 +8,7 @@ import { EditorContent, type NodeViewProps, NodeViewWrapper, ReactNodeViewRender
 import StarterKit from '@tiptap/starter-kit';
 import { useEffect, useState } from 'react';
 import type { PlanView } from '@military/api';
+import { routes } from '@military/api/routes';
 import type { Channel } from '@military/client';
 import type { PendingComment } from './comments.ts';
 import { useClient, useLive, useLoad, useVocabulary } from './context.tsx';
@@ -33,8 +34,8 @@ function ReferenceView({ node, selected }: NodeViewProps) {
 
 /** The plan a document was created in, as this reader sees it: `null` if hidden, `undefined` while loading. */
 function usePlanContents(planId: string): PlanView | null | undefined {
-  const { request } = useClient();
-  const contents = useLoad(async () => (planId ? request<PlanView>('GET', `/plans/${planId}`).catch(() => null) : null), [planId]);
+  const { call } = useClient();
+  const contents = useLoad(async () => (planId ? call(routes.plan, { params: { id: planId } }).catch(() => null) : null), [planId]);
   const live = useLive();
   const { reload } = contents;
   useEffect(() => (planId ? live.subscribe((e) => { if (e.t === 'changed') reload(); }) : undefined), [live, planId, reload]);

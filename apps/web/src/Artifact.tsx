@@ -1,7 +1,7 @@
-import type { VersionText } from '@military/api';
+import type { ExportFormat } from '@military/api';
 import { type ArtifactKind, isArtifact } from '@military/content';
 import { Suspense, lazy, useMemo, useState } from 'react';
-import { type Comment, type PlanObject, type Version, download, request, useLoad } from './api.ts';
+import { type Comment, type PlanObject, type Version, download, call, routes, useLoad } from './api.ts';
 import type { Channel } from '@military/client';
 import { loadCoaEditor, loadMapEditor } from './maps.ts';
 import { DocumentEditor, Mark, MatrixEditor, type PendingComment, SheetEditor, useChannel, useCollaborators } from '@military/react';
@@ -9,7 +9,7 @@ import { DocumentEditor, Mark, MatrixEditor, type PendingComment, SheetEditor, u
 /** Loaded on demand, because the map library is large. */
 const MapEditor = lazy(loadMapEditor);
 const CoaEditor = lazy(loadCoaEditor);
-const EXPORTS: Record<ArtifactKind, string[]> = { document: ['docx'], spreadsheet: ['xlsx', 'csv'], map: ['geojson', 'kml'], course_of_action: ['csv', 'kml'], decision_matrix: ['docx', 'xlsx'] };
+const EXPORTS: Record<ArtifactKind, ExportFormat[]> = { document: ['docx'], spreadsheet: ['xlsx', 'csv'], map: ['geojson', 'kml'], course_of_action: ['csv', 'kml'], decision_matrix: ['docx', 'xlsx'] };
 
 function Status({ channel }: { channel: Channel }) {
   const people = useCollaborators(channel);
@@ -27,7 +27,7 @@ function Status({ channel }: { channel: Channel }) {
 
 function Export({ object }: { object: PlanObject }) {
   const [error, setError] = useState('');
-  const save = (format: string) => download(`/artifacts/${object.id}/export?format=${format}`).then(() => setError(''), (e: Error) => setError(e.message));
+  const save = (format: ExportFormat) => download(routes.exportArtifact, { params: { id: object.id }, query: { format } }).then(() => setError(''), (e: Error) => setError(e.message));
   return (
     <>
       {(isArtifact(object.type) ? EXPORTS[object.type] : []).map((f) => (
@@ -48,7 +48,7 @@ export function Versions({ object, versions, canEdit, onChanged }: {
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const preview = useLoad(
-    async () => (viewing ? request<VersionText>('GET', `/artifacts/${object.id}/versions/${viewing}`) : null),
+    async () => (viewing ? call(routes.versionText, { params: { id: object.id, version: viewing } }) : null),
     [object.id, viewing],
   );
   const act = (work: Promise<unknown>) => work.then(() => { setError(''); setNote(''); onChanged(); }, (e: Error) => setError(e.message));
@@ -57,7 +57,7 @@ export function Versions({ object, versions, canEdit, onChanged }: {
       <h3>Versions</h3>
       <p className="muted">A version is also saved automatically after an editing session.</p>
       {canEdit && (
-        <form className="add-link" onSubmit={(e) => { e.preventDefault(); void act(request('POST', `/artifacts/${object.id}/versions`, { note })); }}>
+        <form className="add-link" onSubmit={(e) => { e.preventDefault(); void act(call(routes.saveVersion, { params: { id: object.id }, body: { note } })); }}>
           <input aria-label="Version note" placeholder="Describe this version" required value={note} onChange={(e) => setNote(e.target.value)} />
           <button>Save version</button>
         </form>
@@ -75,7 +75,7 @@ export function Versions({ object, versions, canEdit, onChanged }: {
               {viewing === v.version ? 'Hide' : 'View'}
             </button>
             {canEdit && (
-              <button type="button" aria-label={`Restore version ${v.version}`} onClick={() => act(request('POST', `/artifacts/${object.id}/versions/${v.version}/restore`))}>
+              <button type="button" aria-label={`Restore version ${v.version}`} onClick={() => act(call(routes.restoreVersion, { params: { id: object.id, version: v.version } }))}>
                 Restore
               </button>
             )}

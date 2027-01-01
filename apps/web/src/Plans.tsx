@@ -1,10 +1,8 @@
-import type { ActionResult } from '@military/api';
 import { isArtifact } from '@military/content';
 import {
   type Marking,
   type ObjectData,
   type ObjectType,
-  type ProcessDef,
   type SlotDef,
   type StepAction,
   type StepDef,
@@ -14,8 +12,8 @@ import {
 } from '@military/domain';
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import {
-  type Me, type PlanPerson, type PlanObject, type PlanOutput, type PlanSummary, type PlanView, type Review, type Workspace,
-  request, useLoad,
+  type Me, type PlanPerson, type PlanObject, type PlanOutput, type PlanView, type Review, type Workspace,
+  call, routes, useLoad,
 } from './api.ts';
 import { Fields, Mark, MarkingInput, useLive, useVocabulary } from '@military/react';
 import { Detail, issueMap } from './Detail.tsx';
@@ -79,7 +77,7 @@ export function PlansPage({ me, workspace, types, count, onOpen, onBrowse }: {
   onOpen: (plan: string) => void;
   onBrowse: () => void;
 }) {
-  const list = useLoad(() => request<PlanSummary[]>('GET', `/plans?workspaceId=${workspace.id}`), [workspace.id]);
+  const list = useLoad(() => call(routes.plans, { query: { workspaceId: workspace.id } }), [workspace.id]);
   useReloadOnChange(list.reload);
   const [creating, setCreating] = useState(false);
   const canEdit = workspace.role !== 'viewer';
@@ -140,7 +138,7 @@ function NewPlan({ me, workspace, types, onCreated, onCancel }: {
   onCancel: () => void;
 }) {
   const processes = useLoad(
-    () => request<(ProcessDef & { workspaceId: string | null })[]>('GET', `/workspaces/${workspace.id}/processes`),
+    () => call(routes.processes, { params: { id: workspace.id } }),
     [workspace.id],
   );
   const kinds = types.find((t) => t.key === 'plan')?.fields.find((f) => f.key === 'kind')?.options ?? [];
@@ -155,8 +153,8 @@ function NewPlan({ me, workspace, types, onCreated, onCancel }: {
   async function submit(event: FormEvent) {
     event.preventDefault();
     try {
-      const created = await request<PlanObject>('POST', '/objects', {
-        workspaceId: workspace.id, type: 'plan', title, data: { kind }, marking, process: processKey,
+      const created = await call(routes.createObject, {
+        body: { workspaceId: workspace.id, type: 'plan', title, data: { kind }, marking, process: processKey },
       });
       onCreated(created.id);
     } catch (e) {
@@ -206,9 +204,9 @@ export function PlanHome(props: Shared & {
 }) {
   const { planId, step, item, go, onMarking } = props;
   const vocabulary = useVocabulary();
-  const view = useLoad(() => request<PlanView>('GET', `/plans/${planId}`), [planId]);
-  const people = useLoad(() => request<PlanPerson[]>('GET', `/plans/${planId}/people`), [planId]);
-  const reviewList = useLoad(() => request<Review[]>('GET', `/plans/${planId}/reviews`), [planId]);
+  const view = useLoad(() => call(routes.plan, { params: { id: planId } }), [planId]);
+  const people = useLoad(() => call(routes.planPeople, { params: { id: planId } }), [planId]);
+  const reviewList = useLoad(() => call(routes.reviews, { params: { id: planId } }), [planId]);
   useReloadOnChange(view.reload);
   useReloadOnChange(people.reload);
   useReloadOnChange(reviewList.reload);
@@ -338,14 +336,14 @@ function StepView({ view, step, steps, open, toStep, reload, people, reviews, ..
   const slots = step.outputs.filter((s) => !s.retired);
 
   const setStatus = (status: StepStatus) =>
-    request('PUT', `/plans/${view.plan.id}/steps/${step.key}`, { status }).then(() => { setError(''); reload(); }, (e: Error) => setError(e.message));
+    call(routes.setStepStatus, { params: { id: view.plan.id, step: step.key }, body: { status } }).then(() => { setError(''); reload(); }, (e: Error) => setError(e.message));
   const started = () => { if (step.status === 'Not started') void setStatus('In progress'); };
 
   const actions = (step.actions ?? []).map((def) => ({ def, state: view.actions.find((a) => a.step === step.key && a.key === def.key) }));
   const slotLabel = (key: string) => findSlot(view.process, key)?.label ?? key;
   const titleOf = (id: string | null | undefined) => view.outputs.find((o) => o.object.id === id)?.object.title;
   const run = (action: StepAction) =>
-    request<ActionResult>('POST', `/plans/${view.plan.id}/steps/${step.key}/actions/${action.key}`).then(
+    call(routes.runAction, { params: { id: view.plan.id, step: step.key, action: action.key } }).then(
       (result) => { setError(''); started(); reload(); open(result.matrix); },
       (e: Error) => setError(e.message),
     );
@@ -514,7 +512,7 @@ function SlotCard({ view, slot, items, reviews, source, active, onActive, open, 
   const add = (event: FormEvent) => {
     event.preventDefault();
     if (!existing) return;
-    void act(request('POST', `/plans/${view.plan.id}/items`, { slot: slot.key, objectId: existing }), () => { setExisting(''); onAdded(); });
+    void act(call(routes.addToSlot, { params: { id: view.plan.id }, body: { slot: slot.key, objectId: existing } }), () => { setExisting(''); onAdded(); });
   };
 
   return (
@@ -532,7 +530,7 @@ function SlotCard({ view, slot, items, reviews, source, active, onActive, open, 
               <ApprovalBadge state={approvalOf(reviews, o.object.id).state} changed={approvalOf(reviews, o.object.id).review?.changed} />
               <Mark marking={o.object.marking} />
               {canEdit && (
-                <button type="button" className="link quiet" aria-label={`Take ${o.object.title} out of ${slot.label}`} onClick={() => void act(request('DELETE', `/plans/${view.plan.id}/items/${o.relationshipId}`))}>
+                <button type="button" className="link quiet" aria-label={`Take ${o.object.title} out of ${slot.label}`} onClick={() => void act(call(routes.removeFromSlot, { params: { id: view.plan.id, relationshipId: o.relationshipId } }))}>
                   {slot.choose ? 'Unselect' : 'Take out'}
                 </button>
               )}
@@ -578,7 +576,7 @@ function CreateInSlot({ me, types, view, slot, count, onDone, onCancel }: Shared
   async function submit(event: FormEvent) {
     event.preventDefault();
     try {
-      const added = await request<PlanOutput>('POST', `/plans/${view.plan.id}/items/new`, { slot: slot.key, title, marking, data });
+      const added = await call(routes.createInSlot, { params: { id: view.plan.id }, body: { slot: slot.key, title, marking, data } });
       onDone(added.object.id);
     } catch (e) {
       setError(e);

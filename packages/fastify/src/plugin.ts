@@ -2,21 +2,15 @@ import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
 import websocket from '@fastify/websocket';
 import {
-  type ParsedBody,
-  type ParsedParams,
-  type ParsedQuery,
   type AuthSettings,
-  type LiveTicket,
-  type MapSettings,
   type Ok,
-  type SessionsEnded,
+  type ParsedQuery,
   type TileSource,
-  type Vocabulary,
+  type UserName,
   API_PREFIX,
   MAX_FRAME,
-  bodies,
-  params,
   queries,
+  routes,
 } from '@military/api';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -46,6 +40,7 @@ import {
   workspaces,
 } from '@military/core';
 import { type AuthConfig, type Authenticated, createAuthenticator } from './auth.ts';
+import { handle } from './routes.ts';
 import { discover, registerSignIn } from './signin.ts';
 
 export interface MilitaryApiOptions {
@@ -164,12 +159,12 @@ export const militaryApi: FastifyPluginAsync<MilitaryApiOptions> = async (app, o
 
   // Public: the page needs to know how to sign in before anyone has.
   const signIn: AuthSettings = { mode: options.auth.mode, notice: options.auth.mode === 'oidc' ? (options.auth.signInNotice ?? null) : null };
-  app.get('/auth/config', { schema: { hide: true } }, async () => signIn);
+  handle(app, routes.authConfig, async () => signIn);
   if (options.auth.mode === 'oidc') registerSignIn(app, db, live, options.auth, oidc!);
 
   if (options.auth.mode === 'dev') {
-    app.get('/dev/users', { schema: { hide: true } }, async () => {
-      const { rows } = await db.query('select subject, display_name as "displayName" from users order by display_name');
+    handle(app, routes.devUsers, async () => {
+      const { rows } = await db.query<UserName>('select subject, display_name as "displayName" from users order by display_name');
       return rows;
     });
   }
@@ -190,8 +185,9 @@ export const militaryApi: FastifyPluginAsync<MilitaryApiOptions> = async (app, o
         live.changed([object.id], actorOf(request).id);
         return object;
       };
+      const ok: Ok = { ok: true };
 
-      api.get('/me', async (request) => actorOf(request));
+      handle(api, routes.me, async (request) => actorOf(request));
       const sessionTimes = options.auth.mode === 'oidc' ? options.auth.session : undefined;
       const sessionInfo = async (request: FastifyRequest, limits?: { idleExpiresAt: Date; expiresAt: Date }) => {
         const session = sessionOf(request);
@@ -203,410 +199,190 @@ export const militaryApi: FastifyPluginAsync<MilitaryApiOptions> = async (app, o
           previousSignInAt: rows[0]?.previous ?? null,
         };
       };
-      api.get('/session', { schema: { description: 'When the session ends, and when the person last signed in before this time' } }, (request) =>
-        sessionInfo(request),
-      );
-      api.post('/session/activity', { schema: { description: 'Keeps the session open while the person is using the app' } }, async (request) => {
+      handle(api, routes.session, (request) => sessionInfo(request));
+      handle(api, routes.sessionActivity, async (request) => {
         const session = sessionOf(request);
         return sessionInfo(request, session && sessionTimes ? await touchSession(db, session.hash, sessionTimes) : undefined);
       });
 
-      api.get('/users', (request) => workspaces.listUsers(db, actorOf(request)));
-      api.get<{ Querystring: ParsedQuery<'people'> }>(
-        '/admin/people',
-        { schema: { querystring: queries.people, description: 'Everyone, with their access, roles, workspaces and sessions. For system administrators and security officers.' } },
-        (request) => admin.listPeople(db, actorOf(request), request.query),
-      );
-      api.get<{ Querystring: ParsedQuery<'directory'> }>(
-        '/directory',
-        { schema: { querystring: queries.directory, description: 'Finds people by name, ID or email, for administrators adding members. Names and IDs only.' } },
-        (request) => admin.directory(db, actorOf(request), request.query.q, request.query.includeDisabled === 'true'),
-      );
-      api.put<{ Params: ParsedParams<'id'>; Body: ParsedBody<'clearance'> }>(
-        '/users/:id/clearance',
-        { schema: { params: params.id, body: bodies.clearance, description: "Sets someone's clearance and caveats. Security officers only, never above their own." } },
-        async (request) => {
-          await admin.setClearance(db, actorOf(request), request.params.id, request.body);
-          await live.recheck();
-          return { ok: true } satisfies Ok;
-        },
-      );
-      api.put<{ Params: ParsedParams<'id'>; Body: ParsedBody<'roles'> }>(
-        '/users/:id/roles',
-        { schema: { params: params.id, body: bodies.roles, description: "Sets someone's system roles. System administrators only." } },
-        async (request) => {
-          await admin.setRoles(db, actorOf(request), request.params.id, request.body);
-          return { ok: true } satisfies Ok;
-        },
-      );
-      api.post<{ Params: ParsedParams<'id'>; Body: ParsedBody<'reasoned'> }>(
-        '/users/:id/sessions/end',
-        { schema: { params: params.id, body: bodies.reasoned, description: "Ends all of someone's sessions. They can sign in again." } },
-        async (request) => {
-          const ended = await admin.endSessions(db, actorOf(request), request.params.id, request.body);
-          await live.recheck();
-          return { ended } satisfies SessionsEnded;
-        },
-      );
-      api.get('/caveats', { schema: { description: 'The caveats people can be granted' } }, () => admin.listCaveats(db));
-      api.post<{ Body: ParsedBody<'caveat'> }>('/caveats', { schema: { body: bodies.caveat } }, async (request, reply) => {
-        reply.status(201);
-        return admin.addCaveat(db, actorOf(request), request.body);
+      handle(api, routes.users, (request) => workspaces.listUsers(db, actorOf(request)));
+      handle(api, routes.people, (request) => admin.listPeople(db, actorOf(request), request.query));
+      handle(api, routes.directory, (request) => admin.directory(db, actorOf(request), request.query.q, request.query.includeDisabled === 'true'));
+      handle(api, routes.setClearance, async (request) => {
+        await admin.setClearance(db, actorOf(request), request.params.id, request.body);
+        await live.recheck();
+        return ok;
       });
-      api.delete<{ Params: ParsedParams<'caveat'> }>('/caveats/:name', { schema: { params: params.caveat } }, async (request) => {
+      handle(api, routes.setRoles, async (request) => {
+        await admin.setRoles(db, actorOf(request), request.params.id, request.body);
+        return ok;
+      });
+      handle(api, routes.endSessions, async (request) => {
+        const ended = await admin.endSessions(db, actorOf(request), request.params.id, request.body);
+        await live.recheck();
+        return { ended };
+      });
+      handle(api, routes.caveats, () => admin.listCaveats(db));
+      handle(api, routes.addCaveat, (request) => admin.addCaveat(db, actorOf(request), request.body));
+      handle(api, routes.removeCaveat, async (request) => {
         await admin.removeCaveat(db, actorOf(request), request.params.name);
-        return { ok: true } satisfies Ok;
+        return ok;
       });
-      api.get('/admin/workspaces', { schema: { description: 'The workspaces you administer; every workspace for a system administrator' } }, (request) =>
-        workspaces.adminWorkspaces(db, actorOf(request)),
-      );
+      handle(api, routes.adminWorkspaces, (request) => workspaces.adminWorkspaces(db, actorOf(request)));
+      handle(api, routes.setDisabled, async (request) => {
+        await admin.setUserDisabled(db, actorOf(request), request.params.id, request.body);
+        await live.recheck();
+        return ok;
+      });
 
-      api.put<{ Params: ParsedParams<'id'>; Body: ParsedBody<'disabled'> }>(
-        '/users/:id/disabled',
-        { schema: { params: params.id, body: bodies.disabled, description: 'Disables or enables a person. Disabling ends their sessions at once.' } },
-        async (request) => {
-          await admin.setUserDisabled(db, actorOf(request), request.params.id, request.body);
-          await live.recheck();
-          return { ok: true } satisfies Ok;
-        },
-      );
+      handle(api, routes.workspaces, (request) => workspaces.listWorkspaces(db, actorOf(request)));
+      handle(api, routes.createWorkspace, (request) => workspaces.createWorkspace(db, actorOf(request), request.body));
+      handle(api, routes.members, (request) => workspaces.listMembers(db, actorOf(request), request.params.id));
+      handle(api, routes.setMember, async (request) => {
+        await workspaces.setMember(db, actorOf(request), request.params.id, request.body.subject, request.body.role);
+        await live.recheck();
+        return ok;
+      });
+      handle(api, routes.setWorkspaceSettings, async (request) => {
+        await workspaces.setWorkspaceSettings(db, actorOf(request), request.params.id, request.body);
+        return ok;
+      });
+      handle(api, routes.types, (request) => workspaces.listTypes(db, actorOf(request), request.params.id));
+      handle(api, routes.saveType, (request) => workspaces.saveType(db, actorOf(request), request.params.id, request.params.key, request.body));
+      handle(api, routes.processes, (request) => processes.listProcesses(db, actorOf(request), request.params.id));
+      handle(api, routes.saveProcess, (request) => processes.saveProcess(db, actorOf(request), request.params.id, request.params.key, request.body));
 
-      api.get('/workspaces', (request) => workspaces.listWorkspaces(db, actorOf(request)));
-      api.post<{ Body: ParsedBody<'workspace'> }>(
-        '/workspaces',
-        { schema: { body: bodies.workspace } },
-        async (request, reply) => {
-          reply.status(201);
-          return workspaces.createWorkspace(db, actorOf(request), request.body);
-        },
-      );
-      api.get<{ Params: ParsedParams<'id'> }>('/workspaces/:id/members', { schema: { params: params.id } }, (request) =>
-        workspaces.listMembers(db, actorOf(request), request.params.id),
-      );
-      api.put<{ Params: ParsedParams<'id'>; Body: ParsedBody<'member'> }>(
-        '/workspaces/:id/members',
-        { schema: { params: params.id, body: bodies.member, description: 'Sets a role, or removes the member if role is null' } },
-        async (request) => {
-          await workspaces.setMember(db, actorOf(request), request.params.id, request.body.subject, request.body.role);
-          await live.recheck();
-          return { ok: true } satisfies Ok;
-        },
-      );
-
-      api.put<{ Params: ParsedParams<'id'>; Body: ParsedBody<'settings'> }>(
-        '/workspaces/:id/settings',
-        { schema: { params: params.id, body: bodies.settings, description: 'allowSelfApproval lets the person who submitted an item approve it' } },
-        async (request) => {
-          await workspaces.setWorkspaceSettings(db, actorOf(request), request.params.id, request.body);
-          return { ok: true } satisfies Ok;
-        },
-      );
-      api.get<{ Params: ParsedParams<'id'> }>('/workspaces/:id/types', { schema: { params: params.id } }, (request) =>
-        workspaces.listTypes(db, actorOf(request), request.params.id),
-      );
-      api.put<{ Params: ParsedParams<'keyed'>; Body: ParsedBody<'type'> }>(
-        '/workspaces/:id/types/:key',
-        { schema: { params: params.keyed, body: bodies.type, description: 'Creates a type when expectedVersion is 0' } },
-        (request) =>
-          workspaces.saveType(db, actorOf(request), request.params.id, request.params.key, request.body),
-      );
-
-      api.get<{ Params: ParsedParams<'id'> }>('/workspaces/:id/processes', { schema: { params: params.id } }, (request) =>
-        processes.listProcesses(db, actorOf(request), request.params.id),
-      );
-      api.put<{ Params: ParsedParams<'keyed'>; Body: ParsedBody<'process'> }>(
-        '/workspaces/:id/processes/:key',
-        {
-          schema: {
-            params: params.keyed,
-            body: bodies.process,
-            description: 'Creates a planning process when expectedVersion is 0. Workspaces below this one can use it too.',
-          },
-        },
-        (request) => processes.saveProcess(db, actorOf(request), request.params.id, request.params.key, request.body),
-      );
-
-      api.get<{ Params: ParsedParams<'id'>; Querystring: ParsedQuery<'workspaceAudit'> }>(
-        '/workspaces/:id/audit',
-        { schema: { params: params.id, querystring: queries.workspaceAudit } },
-        async (request) => {
-          await requireRole(db, actorOf(request), request.params.id, 'admin');
-          return listAudit(db, request.params.id, request.query.before, request.query.limit);
-        },
-      );
-      api.get<{ Querystring: ParsedQuery<'audit'> }>(
-        '/admin/audit',
-        {
-          schema: {
-            querystring: queries.audit,
-            description: "Audit events, newest first. System administrators read all; workspace admins read their workspaces'. Titles only for items the reader can see.",
-          },
-        },
-        (request) => auditLog.readAudit(db, actorOf(request), request.query),
-      );
-      api.get('/admin/audit/actions', { schema: { description: 'The actions in the audit events the reader may read' } }, (request) =>
-        auditLog.auditActions(db, actorOf(request)),
-      );
-      api.get('/audit/verify', async (request) => {
+      handle(api, routes.workspaceAudit, async (request) => {
+        await requireRole(db, actorOf(request), request.params.id, 'admin');
+        return listAudit(db, request.params.id, request.query.before, request.query.limit);
+      });
+      handle(api, routes.audit, (request) => auditLog.readAudit(db, actorOf(request), request.query));
+      handle(api, routes.auditActions, (request) => auditLog.auditActions(db, actorOf(request)));
+      handle(api, routes.verifyAudit, async (request) => {
         requireSystemAdmin(actorOf(request));
         return verifyAudit(db);
       });
 
-      api.get<{ Querystring: ParsedQuery<'objects'> }>(
-        '/objects',
-        { schema: { querystring: queries.objects } },
-        (request) => objects.listObjects(db, actorOf(request), request.query),
-      );
-      api.post<{ Body: ParsedBody<'createObject'> }>(
-        '/objects',
-        { schema: { body: bodies.createObject } },
-        async (request, reply) => {
-          reply.status(201);
-          return announce(request, await objects.createObject(db, actorOf(request), request.body));
-        },
-      );
-      api.get<{ Params: ParsedParams<'id'> }>('/objects/:id', { schema: { params: params.id } }, (request) =>
-        objects.getObject(db, actorOf(request), request.params.id),
-      );
-      api.patch<{ Params: ParsedParams<'id'>; Body: ParsedBody<'updateObject'> }>(
-        '/objects/:id',
-        { schema: { params: params.id, body: bodies.updateObject, description: 'data, when given, replaces all field values' } },
-        async (request) => announce(request, await objects.updateObject(db, actorOf(request), request.params.id, request.body)),
-      );
-      api.delete<{ Params: ParsedParams<'id'>; Querystring: ParsedQuery<'deleteObject'> }>(
-        '/objects/:id',
-        { schema: { params: params.id, querystring: queries.deleteObject } },
-        async (request) => {
-          await objects.deleteObject(db, actorOf(request), request.params.id, request.query.expectedRevision);
-          live.changed([request.params.id], actorOf(request).id);
-          return { ok: true } satisfies Ok;
-        },
-      );
-      api.get<{ Params: ParsedParams<'id'> }>('/objects/:id/revisions', { schema: { params: params.id } }, (request) =>
-        objects.listRevisions(db, actorOf(request), request.params.id),
-      );
-      api.post<{ Params: ParsedParams<'id'>; Body: ParsedBody<'restore'> }>(
-        '/objects/:id/restore',
-        { schema: { params: params.id, body: bodies.restore } },
-        async (request) => announce(request, await objects.restoreRevision(db, actorOf(request), request.params.id, request.body)),
+      handle(api, routes.objects, (request) => objects.listObjects(db, actorOf(request), request.query));
+      handle(api, routes.createObject, async (request) => announce(request, await objects.createObject(db, actorOf(request), request.body)));
+      handle(api, routes.object, (request) => objects.getObject(db, actorOf(request), request.params.id));
+      handle(api, routes.updateObject, async (request) => announce(request, await objects.updateObject(db, actorOf(request), request.params.id, request.body)));
+      handle(api, routes.deleteObject, async (request) => {
+        await objects.deleteObject(db, actorOf(request), request.params.id, request.query.expectedRevision);
+        live.changed([request.params.id], actorOf(request).id);
+        return ok;
+      });
+      handle(api, routes.revisions, (request) => objects.listRevisions(db, actorOf(request), request.params.id));
+      handle(api, routes.restoreRevision, async (request) =>
+        announce(request, await objects.restoreRevision(db, actorOf(request), request.params.id, request.body)),
       );
 
-      api.get<{ Querystring: ParsedQuery<'plans'> }>(
-        '/plans',
-        { schema: { querystring: queries.plans, description: "The workspace's plans, with each step's status" } },
-        (request) => plans.listPlans(db, actorOf(request), request.query.workspaceId),
-      );
-      api.get<{ Params: ParsedParams<'id'> }>(
-        '/plans/:id',
-        { schema: { params: params.id, description: "A plan with its process, step status and the items you can see in its slots" } },
-        (request) => plans.getPlan(db, actorOf(request), live, request.params.id),
-      );
-      api.post<{ Params: ParsedParams<'id'>; Body: ParsedBody<'slotItem'> }>(
-        '/plans/:id/items',
-        { schema: { params: params.id, body: bodies.slotItem, description: 'Puts an existing item into a slot' } },
-        async (request, reply) => {
-          const added = await plans.addToSlot(db, actorOf(request), request.params.id, request.body);
-          live.changed([request.params.id, added.object.id], actorOf(request).id);
-          reply.status(201);
-          return added;
-        },
-      );
-      api.post<{ Params: ParsedParams<'id'>; Body: ParsedBody<'slotNew'> }>(
-        '/plans/:id/items/new',
-        { schema: { params: params.id, body: bodies.slotNew, description: "Creates an item from the slot's template and puts it in the slot" } },
-        async (request, reply) => {
-          const added = await plans.createInSlot(db, actorOf(request), live, request.params.id, request.body);
-          live.changed([request.params.id, added.object.id], actorOf(request).id);
-          reply.status(201);
-          return added;
-        },
-      );
-      api.delete<{ Params: ParsedParams<'planItem'> }>(
-        '/plans/:id/items/:relationshipId',
-        { schema: { params: params.planItem, description: 'Takes an item out of a slot without deleting it' } },
-        async (request) => {
-          live.changed(await plans.removeFromSlot(db, actorOf(request), request.params.id, request.params.relationshipId), actorOf(request).id);
-          return { ok: true } satisfies Ok;
-        },
-      );
-      api.post<{ Params: ParsedParams<'action'> }>(
-        '/plans/:id/steps/:step/actions/:action',
-        { schema: { params: params.action, description: "Runs one of a step's actions, such as adding the plan's courses of action to its comparison" } },
-        async (request) => {
-          const result = await plans.runAction(db, actorOf(request), live, request.params.id, request.params.step, request.params.action);
-          live.changed([request.params.id, result.matrix], actorOf(request).id);
-          return result;
-        },
-      );
-      api.put<{ Params: ParsedParams<'step'>; Body: ParsedBody<'stepStatus'> }>(
-        '/plans/:id/steps/:step',
-        { schema: { params: params.step, body: bodies.stepStatus } },
-        async (request) => {
-          await plans.setStepStatus(db, actorOf(request), request.params.id, request.params.step, request.body.status);
-          live.changed([request.params.id], actorOf(request).id);
-          return { ok: true } satisfies Ok;
-        },
-      );
+      handle(api, routes.plans, (request) => plans.listPlans(db, actorOf(request), request.query.workspaceId));
+      handle(api, routes.plan, (request) => plans.getPlan(db, actorOf(request), live, request.params.id));
+      handle(api, routes.addToSlot, async (request) => {
+        const added = await plans.addToSlot(db, actorOf(request), request.params.id, request.body);
+        live.changed([request.params.id, added.object.id], actorOf(request).id);
+        return added;
+      });
+      handle(api, routes.createInSlot, async (request) => {
+        const added = await plans.createInSlot(db, actorOf(request), live, request.params.id, request.body);
+        live.changed([request.params.id, added.object.id], actorOf(request).id);
+        return added;
+      });
+      handle(api, routes.removeFromSlot, async (request) => {
+        live.changed(await plans.removeFromSlot(db, actorOf(request), request.params.id, request.params.relationshipId), actorOf(request).id);
+        return ok;
+      });
+      handle(api, routes.runAction, async (request) => {
+        const result = await plans.runAction(db, actorOf(request), live, request.params.id, request.params.step, request.params.action);
+        live.changed([request.params.id, result.matrix], actorOf(request).id);
+        return result;
+      });
+      handle(api, routes.setStepStatus, async (request) => {
+        await plans.setStepStatus(db, actorOf(request), request.params.id, request.params.step, request.body.status);
+        live.changed([request.params.id], actorOf(request).id);
+        return ok;
+      });
 
-      api.get<{ Params: ParsedParams<'id'> }>('/plans/:id/people', { schema: { params: params.id } }, (request) =>
-        reviews.listPeople(db, actorOf(request), request.params.id),
-      );
-      api.put<{ Params: ParsedParams<'id'>; Body: ParsedBody<'person'> }>(
-        '/plans/:id/people',
-        { schema: { params: params.id, body: bodies.person, description: 'Names an owner, reviewer or approver, or removes them. One approver per plan.' } },
-        async (request) => {
-          await reviews.setPerson(db, actorOf(request), request.params.id, request.body);
-          live.changed([request.params.id], actorOf(request).id);
-          return { ok: true } satisfies Ok;
-        },
-      );
-      api.get<{ Params: ParsedParams<'id'>; Querystring: ParsedQuery<'reviews'> }>(
-        '/plans/:id/reviews',
-        { schema: { params: params.id, querystring: queries.reviews, description: "Reviews of the plan's items, newest first" } },
-        (request) => reviews.listReviews(db, actorOf(request), live, request.params.id, request.query.objectId),
-      );
-      api.post<{ Params: ParsedParams<'id'>; Body: ParsedBody<'submit'> }>(
-        '/plans/:id/reviews',
-        { schema: { params: params.id, body: bodies.submit, description: "Submits the plan, or an item in it, to the plan's approver" } },
-        async (request, reply) => {
-          const review = await reviews.submit(db, actorOf(request), live, request.params.id, request.body);
-          live.changed([request.params.id, review.objectId], actorOf(request).id);
-          reply.status(201);
-          return review;
-        },
-      );
+      handle(api, routes.planPeople, (request) => reviews.listPeople(db, actorOf(request), request.params.id));
+      handle(api, routes.setPlanPerson, async (request) => {
+        await reviews.setPerson(db, actorOf(request), request.params.id, request.body);
+        live.changed([request.params.id], actorOf(request).id);
+        return ok;
+      });
+      handle(api, routes.reviews, (request) => reviews.listReviews(db, actorOf(request), live, request.params.id, request.query.objectId));
+      handle(api, routes.submit, async (request) => {
+        const review = await reviews.submit(db, actorOf(request), live, request.params.id, request.body);
+        live.changed([request.params.id, review.objectId], actorOf(request).id);
+        return review;
+      });
       const reviewed = (request: FastifyRequest, review: reviews.Review) => {
         live.changed([review.planId, review.objectId], actorOf(request).id);
         return review;
       };
-      api.put<{ Params: ParsedParams<'id'>; Body: ParsedBody<'opinion'> }>(
-        '/reviews/:id/opinion',
-        { schema: { params: params.id, body: bodies.opinion, description: "A reviewer's concurrence" } },
-        async (request) => reviewed(request, await reviews.setOpinion(db, actorOf(request), live, request.params.id, request.body)),
-      );
-      api.post<{ Params: ParsedParams<'id'>; Body: ParsedBody<'decision'> }>(
-        '/reviews/:id/decision',
-        { schema: { params: params.id, body: bodies.decision, description: 'The approver approves or sends back. Sending back needs a reason.' } },
-        async (request) => reviewed(request, await reviews.decide(db, actorOf(request), live, request.params.id, request.body)),
-      );
-      api.post<{ Params: ParsedParams<'id'>; Body: ParsedBody<'withdraw'> }>(
-        '/reviews/:id/withdraw',
-        { schema: { params: params.id, body: bodies.withdraw, description: 'Withdraws a submission, or an approval (which needs a reason)' } },
-        async (request) => reviewed(request, await reviews.withdraw(db, actorOf(request), live, request.params.id, request.body)),
-      );
+      handle(api, routes.setOpinion, async (request) => reviewed(request, await reviews.setOpinion(db, actorOf(request), live, request.params.id, request.body)));
+      handle(api, routes.decide, async (request) => reviewed(request, await reviews.decide(db, actorOf(request), live, request.params.id, request.body)));
+      handle(api, routes.withdraw, async (request) => reviewed(request, await reviews.withdraw(db, actorOf(request), live, request.params.id, request.body)));
+      handle(api, routes.reviewChanges, (request) => reviews.reviewChanges(db, actorOf(request), live, request.params.id));
+      handle(api, routes.waiting, (request) => reviews.waiting(db, actorOf(request)));
 
-      api.get<{ Params: ParsedParams<'id'> }>('/objects/:id/relationships', { schema: { params: params.id } }, (request) =>
-        relationships.listRelationships(db, actorOf(request), request.params.id),
-      );
-      api.get<{ Params: ParsedParams<'id'> }>('/objects/:id/impact', { schema: { params: params.id } }, (request) =>
-        relationships.analyzeImpact(db, actorOf(request), request.params.id),
-      );
-      api.post<{ Body: ParsedBody<'relationship'> }>(
-        '/relationships',
-        { schema: { body: bodies.relationship } },
-        async (request, reply) => {
-          reply.status(201);
-          const created = await relationships.createRelationship(db, actorOf(request), request.body);
-          live.changed([created.from, created.to], actorOf(request).id);
-          return created;
-        },
-      );
-      api.delete<{ Params: ParsedParams<'id'> }>('/relationships/:id', { schema: { params: params.id } }, async (request) => {
+      handle(api, routes.relationships, (request) => relationships.listRelationships(db, actorOf(request), request.params.id));
+      handle(api, routes.impact, (request) => relationships.analyzeImpact(db, actorOf(request), request.params.id));
+      handle(api, routes.createRelationship, async (request) => {
+        const created = await relationships.createRelationship(db, actorOf(request), request.body);
+        live.changed([created.from, created.to], actorOf(request).id);
+        return created;
+      });
+      handle(api, routes.removeRelationship, async (request) => {
         live.changed(await relationships.removeRelationship(db, actorOf(request), request.params.id), actorOf(request).id);
-        return { ok: true } satisfies Ok;
+        return ok;
       });
 
-      api.post('/live/ticket', async (request) => ({ ticket: live.issueTicket(actorOf(request), sessionOf(request)?.hash) }) satisfies LiveTicket);
-
-      api.get('/map-settings', async (): Promise<MapSettings> => ({ tiles: options.tiles ?? null }));
-      api.get('/vocabulary', { schema: { description: "The installation's levels, item types, relationships, processes, workspace kinds and templates" } }, async (request): Promise<Vocabulary> => {
+      handle(api, routes.liveTicket, async (request) => ({ ticket: live.issueTicket(actorOf(request), sessionOf(request)?.hash) }));
+      handle(api, routes.mapSettings, async () => ({ tiles: options.tiles ?? null }));
+      handle(api, routes.vocabulary, async (request) => {
         actorOf(request);
         return db.vocabulary.toJSON();
       });
-      api.post<{ Body: ParsedBody<'artifact'> }>(
-        '/artifacts',
-        { schema: { body: bodies.artifact, description: 'Creates a document, spreadsheet or map from a template or a copy' } },
-        async (request, reply) => {
-          reply.status(201);
-          return announce(request, await artifacts.createArtifact(db, actorOf(request), live, request.body));
-        },
-      );
-      api.get<{ Params: ParsedParams<'id'>; Querystring: ParsedQuery<'export'> }>(
-        '/artifacts/:id/export',
-        { schema: { params: params.id, querystring: queries.export } },
-        async (request, reply) => {
-          const file = await exportArtifact(db, actorOf(request), live, request.params.id, request.query.format);
-          return reply
-            .type(file.mediaType)
-            .header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file.filename)}`)
-            .header('cache-control', 'no-store')
-            .send(file.data);
-        },
-      );
-      api.get<{ Params: ParsedParams<'id'> }>('/artifacts/:id/versions', { schema: { params: params.id } }, (request) =>
-        artifacts.listVersions(db, actorOf(request), request.params.id),
-      );
-      api.post<{ Params: ParsedParams<'id'>; Body: ParsedBody<'version'> }>(
-        '/artifacts/:id/versions',
-        { schema: { params: params.id, body: bodies.version } },
-        async (request, reply) => {
-          const actor = actorOf(request);
-          const artifact = await artifacts.getArtifact(db, actor, request.params.id);
-          await requireRole(db, actor, artifact.workspaceId, 'editor');
-          await live.saveVersion(actor, artifact.id, artifact.type, request.body.note);
-          reply.status(201);
-          return { ok: true } satisfies Ok;
-        },
-      );
-      api.get<{ Params: ParsedParams<'version'> }>(
-        '/artifacts/:id/versions/:version',
-        { schema: { params: params.version, description: 'The plain text of a version' } },
-        (request) => artifacts.versionText(db, actorOf(request), request.params.id, request.params.version),
-      );
-      api.post<{ Params: ParsedParams<'version'> }>(
-        '/artifacts/:id/versions/:version/restore',
-        { schema: { params: params.version } },
-        async (request) => {
-          await artifacts.restoreVersion(db, actorOf(request), live, request.params.id, request.params.version);
-          live.changed([request.params.id], actorOf(request).id);
-          return { ok: true } satisfies Ok;
-        },
-      );
+      handle(api, routes.createArtifact, async (request) => announce(request, await artifacts.createArtifact(db, actorOf(request), live, request.body)));
+      handle(api, routes.exportArtifact, async (request, reply) => {
+        const file = await exportArtifact(db, actorOf(request), live, request.params.id, request.query.format);
+        return reply
+          .type(file.mediaType)
+          .header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file.filename)}`)
+          .header('cache-control', 'no-store')
+          .send(file.data);
+      });
+      handle(api, routes.versions, (request) => artifacts.listVersions(db, actorOf(request), request.params.id));
+      handle(api, routes.saveVersion, async (request) => {
+        const actor = actorOf(request);
+        const artifact = await artifacts.getArtifact(db, actor, request.params.id);
+        await requireRole(db, actor, artifact.workspaceId, 'editor');
+        await live.saveVersion(actor, artifact.id, artifact.type, request.body.note);
+        return ok;
+      });
+      handle(api, routes.versionText, (request) => artifacts.versionText(db, actorOf(request), request.params.id, request.params.version));
+      handle(api, routes.restoreVersion, async (request) => {
+        await artifacts.restoreVersion(db, actorOf(request), live, request.params.id, request.params.version);
+        live.changed([request.params.id], actorOf(request).id);
+        return ok;
+      });
 
-      api.get<{ Params: ParsedParams<'id'> }>('/objects/:id/comments', { schema: { params: params.id } }, (request) =>
-        comments.listComments(db, actorOf(request), request.params.id),
-      );
-      api.post<{ Params: ParsedParams<'id'>; Body: ParsedBody<'comment'> }>(
-        '/objects/:id/comments',
-        { schema: { params: params.id, body: bodies.comment } },
-        async (request, reply) => {
-          const { id: commentId, notified } = await comments.addComment(db, actorOf(request), request.params.id, request.body);
-          live.changed([request.params.id], actorOf(request).id);
-          live.notify(notified, request.params.id);
-          reply.status(201);
-          return { id: commentId };
-        },
-      );
-      api.put<{ Params: ParsedParams<'id'>; Body: ParsedBody<'resolved'> }>(
-        '/comments/:id/resolved',
-        { schema: { params: params.id, body: bodies.resolved } },
-        async (request) => {
-          live.changed([await comments.setResolved(db, actorOf(request), request.params.id, request.body.resolved)], actorOf(request).id);
-          return { ok: true } satisfies Ok;
-        },
-      );
-      api.get('/inbox', (request) => comments.listInbox(db, actorOf(request)));
-      api.get<{ Params: ParsedParams<'id'> }>(
-        '/reviews/:id/changes',
-        { schema: { params: params.id, description: 'What changed since the item was submitted: its fields and content, what it depends on, and for the plan, its baseline' } },
-        (request) => reviews.reviewChanges(db, actorOf(request), live, request.params.id),
-      );
-      api.get('/reviews/waiting', { schema: { description: 'Reviews in progress that need you, as approver or as a reviewer who has not given an opinion' } }, (request) =>
-        reviews.waiting(db, actorOf(request)),
-      );
-      api.post<{ Body: ParsedBody<'read'> }>('/inbox/read', { schema: { body: bodies.read } }, async (request) => {
+      handle(api, routes.comments, (request) => comments.listComments(db, actorOf(request), request.params.id));
+      handle(api, routes.addComment, async (request) => {
+        const { id: commentId, notified } = await comments.addComment(db, actorOf(request), request.params.id, request.body);
+        live.changed([request.params.id], actorOf(request).id);
+        live.notify(notified, request.params.id);
+        return { id: commentId };
+      });
+      handle(api, routes.setResolved, async (request) => {
+        live.changed([await comments.setResolved(db, actorOf(request), request.params.id, request.body.resolved)], actorOf(request).id);
+        return ok;
+      });
+      handle(api, routes.inbox, (request) => comments.listInbox(db, actorOf(request)));
+      handle(api, routes.markRead, async (request) => {
         await comments.markRead(db, actorOf(request), request.body.ids);
-        return { ok: true } satisfies Ok;
+        return ok;
       });
     },
     { prefix: API_PREFIX },

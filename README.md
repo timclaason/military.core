@@ -47,7 +47,7 @@ The app opens on the workspace's plans. The sample "OPLAN 27-01 Granite Ford" fo
 | --- | --- |
 | `packages/domain` | Item types, relationship rules, markings and validation, and the vocabulary of terms (military by default), shared by server and UI |
 | `packages/content` | Document, spreadsheet, map, course of action and decision matrix models, templates and the formula language |
-| `packages/api` | The API contract: request schemas, response types and the live editing protocol, for the server and any client |
+| `packages/api` | The API contract: the route table, request schemas, response types and the live editing protocol, for the server and any client |
 | `packages/client` | A client for the API and live editing, without a UI framework, for browsers and Node |
 | `packages/core` | The services behind the API: access checks, plan items, plans, reviews, comments, audit, exports, live editing rooms and the database, with no web framework |
 | `packages/fastify` | The REST API, live editing socket and sign-in as a Fastify plugin, to add to any Fastify server |

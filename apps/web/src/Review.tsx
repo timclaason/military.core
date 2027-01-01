@@ -1,8 +1,8 @@
 import { type Marking, type ObjectType, type Opinion, type PlanRole, PLAN_ROLES, formatMarking } from '@military/domain';
 import { type FormEvent, useEffect, useState } from 'react';
 import {
-  type ApprovalState, type BaselineState, type Me, type Member, type PlanPerson, type Review, type ReviewChanges, type Waiting, type Workspace,
-  request, useLoad,
+  type ApprovalState, type BaselineState, type Me, type PlanPerson, type Review, type Waiting, type Workspace,
+  call, routes, useLoad,
 } from './api.ts';
 import { Mark } from '@military/react';
 
@@ -47,13 +47,13 @@ export function PeoplePanel({ planId, workspace, me, people, onChanged }: {
   onChanged: () => void;
 }) {
   const canChange = rolesOf(people, me).has('owner') || workspace.role === 'admin';
-  const members = useLoad(async () => (canChange ? request<Member[]>('GET', `/workspaces/${workspace.id}/members`) : []), [workspace.id, canChange]);
+  const members = useLoad(async () => (canChange ? call(routes.members, { params: { id: workspace.id } }) : []), [workspace.id, canChange]);
   const [subject, setSubject] = useState('');
   const [role, setRole] = useState<PlanRole>('reviewer');
   const reviewerCount = people.filter((p) => p.role === 'reviewer').length;
   const [error, setError] = useState('');
   const set = (body: { subject: string; role: PlanRole; assigned: boolean }) =>
-    request('PUT', `/plans/${planId}/people`, body).then(() => { setError(''); onChanged(); }, (e: Error) => setError(e.message));
+    call(routes.setPlanPerson, { params: { id: planId }, body }).then(() => { setError(''); onChanged(); }, (e: Error) => setError(e.message));
   const add = (event: FormEvent) => {
     event.preventDefault();
     if (subject) void set({ subject, role, assigned: true }).then(() => setSubject(''));
@@ -121,8 +121,8 @@ export function ReviewPanel({ planId, objectId, me, workspace, people, reviews, 
   const [reason, setReason] = useState('');
   const [opinion, setOpinion] = useState<Opinion>('concur');
   const [error, setError] = useState('');
-  const act = (method: string, path: string, body: object) =>
-    request(method, path, body).then(() => { setError(''); setNote(''); setReason(''); onChanged(); }, (e: Error) => setError(e.message));
+  const act = (sent: Promise<unknown>) =>
+    sent.then(() => { setError(''); setNote(''); setReason(''); onChanged(); }, (e: Error) => setError(e.message));
   // A standing approval covers the item until it changes, so there is nothing to resubmit before then.
   const canSubmit = mine.has('owner') && workspace.role !== 'viewer' && !open && !(state === 'approved' && !review?.changed);
   const iDecide = open && open.approver.id === me.id;
@@ -174,7 +174,7 @@ export function ReviewPanel({ planId, objectId, me, workspace, people, reviews, 
       )}
 
       {canSubmit && (
-        <form className="review-act" onSubmit={(e) => { e.preventDefault(); void act('POST', `/plans/${planId}/reviews`, { objectId, ...(note.trim() && { note }) }); }}>
+        <form className="review-act" onSubmit={(e) => { e.preventDefault(); void act(call(routes.submit, { params: { id: planId }, body: { objectId, ...(note.trim() && { note }) } })); }}>
           {approver ? (
             <>
               <input aria-label="Note for the approver" placeholder="Note for the approver (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
@@ -184,10 +184,10 @@ export function ReviewPanel({ planId, objectId, me, workspace, people, reviews, 
         </form>
       )}
       {open && (mine.has('owner') || open.submittedBy.id === me.id) && (
-        <p className="actions"><button type="button" onClick={() => void act('POST', `/reviews/${open.id}/withdraw`, {})}>Withdraw submission</button></p>
+        <p className="actions"><button type="button" onClick={() => void act(call(routes.withdraw, { params: { id: open.id } }))}>Withdraw submission</button></p>
       )}
       {open && mine.has('reviewer') && (
-        <form className="review-act" onSubmit={(e) => { e.preventDefault(); void act('PUT', `/reviews/${open.id}/opinion`, { opinion, ...(note.trim() && { comment: note }) }); }}>
+        <form className="review-act" onSubmit={(e) => { e.preventDefault(); void act(call(routes.setOpinion, { params: { id: open.id }, body: { opinion, ...(note.trim() && { comment: note }) } })); }}>
           <select aria-label="Your opinion" value={opinion} onChange={(e) => setOpinion(e.target.value as Opinion)}>
             <option value="concur">Concur</option>
             <option value="non_concur">Non-concur</option>
@@ -200,15 +200,15 @@ export function ReviewPanel({ planId, objectId, me, workspace, people, reviews, 
         <form className="review-act" onSubmit={(e) => e.preventDefault()}>
           <textarea aria-label="Reason" placeholder="Reason (needed to send back)" value={reason} onChange={(e) => setReason(e.target.value)} />
           <p className="actions">
-            <button type="button" className="primary" onClick={() => void act('POST', `/reviews/${open.id}/decision`, { decision: 'approve', ...(reason.trim() && { reason }) })}>Approve</button>
-            <button type="button" disabled={!reason.trim()} onClick={() => void act('POST', `/reviews/${open.id}/decision`, { decision: 'send_back', reason })}>Send back</button>
+            <button type="button" className="primary" onClick={() => void act(call(routes.decide, { params: { id: open.id }, body: { decision: 'approve', ...(reason.trim() && { reason }) } }))}>Approve</button>
+            <button type="button" disabled={!reason.trim()} onClick={() => void act(call(routes.decide, { params: { id: open.id }, body: { decision: 'send_back', reason } }))}>Send back</button>
           </p>
         </form>
       )}
       {state === 'approved' && review?.approver.id === me.id && (
         <details>
           <summary>Withdraw this approval</summary>
-          <form className="review-act" onSubmit={(e) => { e.preventDefault(); void act('POST', `/reviews/${review.id}/withdraw`, { reason }); }}>
+          <form className="review-act" onSubmit={(e) => { e.preventDefault(); void act(call(routes.withdraw, { params: { id: review.id }, body: { reason } })); }}>
             <input aria-label="Reason for withdrawing" required placeholder="Reason" value={reason} onChange={(e) => setReason(e.target.value)} />
             <button>Withdraw approval</button>
           </form>
@@ -297,7 +297,7 @@ function ChangesView({ review, types, onOpen, onMarkings }: {
   const approved = review.state === 'approved';
   const [shown, setShown] = useState(false);
   // Reloaded with the review, so it follows changes made while it is open.
-  const changes = useLoad(async () => (shown ? request<ReviewChanges>('GET', `/reviews/${review.id}/changes`) : null), [shown, review]);
+  const changes = useLoad(async () => (shown ? call(routes.reviewChanges, { params: { id: review.id } }) : null), [shown, review]);
   const data = changes.data;
   useEffect(() => {
     if (!data) return onMarkings([]);

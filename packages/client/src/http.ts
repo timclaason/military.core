@@ -1,4 +1,5 @@
 import { API_PREFIX, CSRF_HEADER, DEV_USER_HEADER, type ErrorBody } from '@military/api/protocol';
+import { type Method, type ResponseOf, type Route, type RouteInput, pathOf } from '@military/api/routes';
 import type { FieldIssue } from '@military/domain';
 
 /**
@@ -24,16 +25,25 @@ export interface ClientOptions {
   fetch?: typeof fetch | undefined;
 }
 
-export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+export type { Method };
+
+/** The input argument of {@link ApiClient.call}: required when the route needs anything, optional otherwise. */
+export type CallArgs<R extends Route> = object extends RouteInput<R> ? [input?: RouteInput<R>] : [input: RouteInput<R>];
 
 export interface ApiClient {
   readonly baseUrl: string;
   /**
-   * Sends a request and returns the parsed JSON response. Paths are under /api/v1, such as `/objects`, except
+   * Sends a request to a route from the table in @military/api and returns its response, typed:
+   * `client.call(routes.object, { params: { id } })`. Throws a {@link RequestError} when refused.
+   */
+  call<R extends Route>(route: R, ...input: CallArgs<R>): Promise<ResponseOf<R>>;
+  /**
+   * Sends a request to any path, for routes the table does not list, and returns the parsed JSON response. Paths are under /api/v1, such as `/objects`, except
    * those starting /auth/ or /dev/, which are served at the root. Throws a {@link RequestError} when refused.
    */
   request<T>(method: Method, path: string, body?: unknown): Promise<T>;
   /** Fetches a file, such as an export, with the name the server suggests. */
+  download<R extends Route>(route: R, ...input: CallArgs<R>): Promise<{ blob: Blob; filename: string | undefined }>;
   download(path: string): Promise<{ blob: Blob; filename: string | undefined }>;
 }
 
@@ -81,14 +91,21 @@ export function createClient(options: ClientOptions = {}): ApiClient {
     return new RequestError(response.status, payload?.error ?? fallback, payload?.detail);
   };
 
+  async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
+    const response = await call(method, path, body);
+    if (!response.ok) throw await refused(response, 'The server could not be reached');
+    return (await response.json().catch(() => null)) as T;
+  }
+
   return {
     baseUrl,
-    async request<T>(method: Method, path: string, body?: unknown): Promise<T> {
-      const response = await call(method, path, body);
-      if (!response.ok) throw await refused(response, 'The server could not be reached');
-      return (await response.json().catch(() => null)) as T;
+    request,
+    async call<R extends Route>(route: R, ...[input]: CallArgs<R>) {
+      const given = (input ?? {}) as { params?: object; query?: object; body?: unknown };
+      return request<ResponseOf<R>>(route.method, pathOf(route, given), given.body);
     },
-    async download(path) {
+    async download(target: Route | string, input?: unknown) {
+      const path = typeof target === 'string' ? target : pathOf(target, (input ?? {}) as { params?: object; query?: object });
       const response = await call('GET', path, undefined);
       if (!response.ok) throw await refused(response, 'The file could not be downloaded');
       const name = /filename\*=UTF-8''(.+)$/.exec(response.headers.get('content-disposition') ?? '')?.[1];

@@ -1,8 +1,7 @@
-import { type Level, WORKSPACE_ROLES } from '@military/domain';
+import { type Level, type WorkspaceRole, WORKSPACE_ROLES } from '@military/domain';
 import { type FormEvent, type ReactNode, useDeferredValue, useEffect, useState } from 'react';
-import type { UserName, Workspace } from '@military/api';
 import { Mark, useVocabulary } from '@military/react';
-import { type AdminPerson, type AdminWorkspace, type Caveat, type Me, type Member, request, useLoad } from './api.ts';
+import { type AdminPerson, type AdminWorkspace, type Caveat, type Me, call, routes, useLoad } from './api.ts';
 import type { AdminSection } from './route.ts';
 import { AuditPage } from './AuditLog.tsx';
 import { TypesPage } from './Types.tsx';
@@ -108,17 +107,17 @@ function People({ me, selected, onSelect }: { me: Me; selected: string | undefin
   const [filter, setFilter] = useState<'all' | 'waiting' | 'disabled'>('all');
   const q = useDeferredValue(query.trim());
   const people = useLoad(
-    () => request<AdminPerson[]>('GET', `/admin/people?filter=${filter}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
+    () => call(routes.people, { query: { filter, q: q || undefined } }),
     [q, filter],
   );
-  const caveats = useLoad(() => request<Caveat[]>('GET', '/caveats'), []);
+  const caveats = useLoad(() => call(routes.caveats), []);
   // The open person stays open when the search no longer shows them, so a change can be finished.
   const listed = people.data?.find((p) => p.id === selected);
   const [outside, setOutside] = useState<AdminPerson>();
   useEffect(() => {
     if (!selected || !people.data || listed || outside?.id === selected) return;
     let current = true;
-    request<AdminPerson[]>('GET', '/admin/people').then((all) => {
+    call(routes.people).then((all) => {
       const found = all.find((p) => p.id === selected);
       if (current && found) setOutside(found);
     }, () => undefined);
@@ -226,7 +225,7 @@ function ClearanceForm({ me, person, caveats, onChanged }: { me: Me; person: Adm
   const changed = level !== person.level || [...held].sort().join() !== [...person.caveats].sort().join();
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    run(() => request('PUT', `/users/${person.id}/clearance`, { level, caveats: held, reason }), () => { setReason(''); onChanged(); });
+    run(() => call(routes.setClearance, { params: { id: person.id }, body: { level, caveats: held, reason } }), () => { setReason(''); onChanged(); });
   };
   return (
     <form className="panel" onSubmit={submit} aria-labelledby="clearance-heading">
@@ -276,7 +275,7 @@ function RolesForm({ person, onChanged }: { person: AdminPerson; onChanged: () =
       aria-labelledby="roles-heading"
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => request('PUT', `/users/${person.id}/roles`, { isSystemAdmin: admin, isSecurityOfficer: officer, reason }), () => { setReason(''); onChanged(); });
+        run(() => call(routes.setRoles, { params: { id: person.id }, body: { isSystemAdmin: admin, isSecurityOfficer: officer, reason } }), () => { setReason(''); onChanged(); });
       }}
     >
       <h3 id="roles-heading">Roles</h3>
@@ -302,14 +301,14 @@ function AccountActions({ person, onChanged }: { person: AdminPerson; onChanged:
       <Confirmed
         label={person.disabled ? 'Enable' : 'Disable'}
         explain={person.disabled ? 'They can sign in again.' : 'They are signed out at once and cannot sign in. Their work and history stay.'}
-        action={(reason) => request('PUT', `/users/${person.id}/disabled`, { disabled: !person.disabled, reason })}
+        action={(reason) => call(routes.setDisabled, { params: { id: person.id }, body: { disabled: !person.disabled, reason } })}
         onDone={onChanged}
       />
       {person.openSessions > 0 && (
         <Confirmed
           label="End sessions"
           explain="Signs them out everywhere, as when a device is lost. They can sign in again."
-          action={(reason) => request('POST', `/users/${person.id}/sessions/end`, { reason })}
+          action={(reason) => call(routes.endSessions, { params: { id: person.id }, body: { reason } })}
           onDone={onChanged}
         />
       )}
@@ -358,7 +357,7 @@ function Workspaces({ me, selected, onSelect, onChanged }: {
   onSelect: (id: string | undefined) => void;
   onChanged: () => void;
 }) {
-  const list = useLoad(() => request<AdminWorkspace[]>('GET', '/admin/workspaces'), []);
+  const list = useLoad(() => call(routes.adminWorkspaces), []);
   const [creating, setCreating] = useState(false);
   const changed = () => { list.reload(); onChanged(); };
   const all = list.data ?? [];
@@ -419,7 +418,7 @@ function CreateWorkspace({ parent, onDone }: { parent: AdminWorkspace | undefine
       onSubmit={(e) => {
         e.preventDefault();
         run(async () => {
-          const made = await request<Workspace>('POST', '/workspaces', { name: name.trim(), kind, ...(parent && { parentId: parent.id }) });
+          const made = await call(routes.createWorkspace, { body: { name: name.trim(), kind, ...(parent && { parentId: parent.id }) } });
           onDone(made.id);
         });
       }}
@@ -477,10 +476,10 @@ function WorkspacePanel({ me, workspace, onChanged, onSelect }: {
 }
 
 function Members({ me, workspace, onChanged }: { me: Me; workspace: AdminWorkspace; onChanged: () => void }) {
-  const members = useLoad(() => request<Member[]>('GET', `/workspaces/${workspace.id}/members`), [workspace.id]);
+  const members = useLoad(() => call(routes.members, { params: { id: workspace.id } }), [workspace.id]);
   const { error, busy, run } = useAction();
-  const set = (subject: string, role: string | null) =>
-    run(() => request('PUT', `/workspaces/${workspace.id}/members`, { subject, role }), () => { members.reload(); onChanged(); });
+  const set = (subject: string, role: WorkspaceRole | null) =>
+    run(() => call(routes.setMember, { params: { id: workspace.id }, body: { subject, role } }), () => { members.reload(); onChanged(); });
   const list = members.data ?? [];
   return (
     <section className="panel admin-wide" aria-labelledby="members-heading">
@@ -491,7 +490,7 @@ function Members({ me, workspace, onChanged }: { me: Me; workspace: AdminWorkspa
           {list.map((m) => (
             <li key={m.userId}>
               <span>{m.displayName}{m.subject === me.subject && <span className="muted"> (you)</span>} <span className="admin-sub">{m.subject}</span></span>
-              <select aria-label={`Role for ${m.displayName}`} value={m.role} disabled={busy} onChange={(e) => set(m.subject, e.target.value)}>
+              <select aria-label={`Role for ${m.displayName}`} value={m.role} disabled={busy} onChange={(e) => set(m.subject, e.target.value as WorkspaceRole)}>
                 {WORKSPACE_ROLES.map((r) => <option key={r}>{r}</option>)}
               </select>
               <button type="button" disabled={busy} onClick={() => set(m.subject, null)} aria-label={`Remove ${m.displayName}`}>Remove</button>
@@ -530,7 +529,7 @@ function NameAdmin({ me, workspace, onChanged }: { me: Me; workspace: AdminWorks
           exclude={[...workspace.admins.map((a) => a.subject), me.subject]}
           roles={['admin']}
           busy={busy}
-          onAdd={(subject) => run(() => request('PUT', `/workspaces/${workspace.id}/members`, { subject, role: 'admin' }), onChanged)}
+          onAdd={(subject) => run(() => call(routes.setMember, { params: { id: workspace.id }, body: { subject, role: 'admin' } }), onChanged)}
         />
       )}
     </section>
@@ -541,8 +540,8 @@ function NameAdmin({ me, workspace, onChanged }: { me: Me; workspace: AdminWorks
 function AddPerson({ label, exclude, roles, onAdd, busy }: {
   label: string;
   exclude: string[];
-  roles: readonly string[];
-  onAdd: (subject: string, role: string) => void;
+  roles: readonly WorkspaceRole[];
+  onAdd: (subject: string, role: WorkspaceRole) => void;
   busy: boolean;
 }) {
   const [query, setQuery] = useState('');
@@ -550,7 +549,7 @@ function AddPerson({ label, exclude, roles, onAdd, busy }: {
   const [role, setRole] = useState(roles[0]!);
   const q = useDeferredValue(query.trim());
   const found = useLoad(
-    () => (q.length >= 2 ? request<UserName[]>('GET', `/directory?q=${encodeURIComponent(q)}`) : Promise.resolve([])),
+    () => (q.length >= 2 ? call(routes.directory, { query: { q } }) : Promise.resolve([])),
     [q],
   );
   const matches = (found.data ?? []).filter((p) => !exclude.includes(p.subject));
@@ -593,7 +592,7 @@ function AddPerson({ label, exclude, roles, onAdd, busy }: {
       )}
       <div className="actions">
         {roles.length > 1 && (
-          <select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value)}>
+          <select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value as WorkspaceRole)}>
             {roles.map((r) => <option key={r}>{r}</option>)}
           </select>
         )}
@@ -613,7 +612,7 @@ function SelfApproval({ workspace, onChanged }: { workspace: AdminWorkspace; onC
           type="checkbox"
           checked={workspace.allowSelfApproval}
           disabled={busy}
-          onChange={(e) => run(() => request('PUT', `/workspaces/${workspace.id}/settings`, { allowSelfApproval: e.target.checked }), onChanged)}
+          onChange={(e) => run(() => call(routes.setWorkspaceSettings, { params: { id: workspace.id }, body: { allowSelfApproval: e.target.checked } }), onChanged)}
         />
         <span>Let the person who submitted an item approve it <span className="muted">· for small teams with one approver</span></span>
       </label>
@@ -625,7 +624,7 @@ function SelfApproval({ workspace, onChanged }: { workspace: AdminWorkspace; onC
 // Caveats
 
 function Caveats() {
-  const list = useLoad(() => request<Caveat[]>('GET', '/caveats'), []);
+  const list = useLoad(() => call(routes.caveats), []);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const { error, busy, run } = useAction();
@@ -640,7 +639,7 @@ function Caveats() {
             <li key={c.name}>
               <span><strong>{c.name}</strong>{c.description && <span className="muted"> · {c.description}</span>}</span>
               {c.inUse ? <span className="muted">In use</span> : (
-                <button type="button" disabled={busy} aria-label={`Remove ${c.name}`} onClick={() => run(() => request('DELETE', `/caveats/${encodeURIComponent(c.name)}`), list.reload)}>Remove</button>
+                <button type="button" disabled={busy} aria-label={`Remove ${c.name}`} onClick={() => run(() => call(routes.removeCaveat, { params: { name: c.name } }), list.reload)}>Remove</button>
               )}
             </li>
           ))}
@@ -651,7 +650,7 @@ function Caveats() {
         aria-labelledby="caveat-heading"
         onSubmit={(e) => {
           e.preventDefault();
-          run(() => request('POST', '/caveats', { name, description }), () => { setName(''); setDescription(''); list.reload(); });
+          run(() => call(routes.addCaveat, { body: { name, description } }), () => { setName(''); setDescription(''); list.reload(); });
         }}
       >
         <h3 id="caveat-heading">Add a caveat</h3>

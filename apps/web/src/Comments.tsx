@@ -1,6 +1,6 @@
 import type { Marking } from '@military/domain';
 import { type FormEvent, useState } from 'react';
-import { type Comment, type Me, type Member, request } from './api.ts';
+import { type Comment, type Me, type Member, call, routes } from './api.ts';
 import { Mark, type PendingComment } from '@military/react';
 
 export type { PendingComment };
@@ -23,8 +23,9 @@ function Compose({ objectId, members, threadId, pending, label, onDone, onCancel
   async function submit(event: FormEvent) {
     event.preventDefault();
     try {
-      await request('POST', `/objects/${objectId}/comments`, {
-        body, kind: decision ? 'decision' : 'comment', mentions, threadId, anchor: pending?.anchor, quote: pending?.quote,
+      await call(routes.addComment, {
+        params: { id: objectId },
+        body: { body, kind: decision ? 'decision' : 'comment', mentions, threadId, anchor: pending?.anchor, quote: pending?.quote },
       });
       setBody('');
       setDecision(false);
@@ -99,7 +100,7 @@ export function Comments({ objectId, marking, comments, members, me, canEdit, pe
   const others = members.filter((m) => m.subject !== me.subject);
   const done = () => { setReplying(undefined); onPendingDone?.(); onChanged(); };
   const resolve = (thread: Comment) =>
-    request('PUT', `/comments/${thread.id}/resolved`, { resolved: !thread.resolvedAt })
+    call(routes.setResolved, { params: { id: thread.id }, body: { resolved: !thread.resolvedAt } })
       .then(() => { setError(''); onChanged(); }, (e: Error) => setError(e.message));
 
   return (

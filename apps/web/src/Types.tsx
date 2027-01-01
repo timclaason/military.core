@@ -1,6 +1,6 @@
 import { FIELD_KINDS, type FieldDef, type FieldKind, type ObjectType, schemaEvolutionProblems } from '@military/domain';
 import { useEffect, useState } from 'react';
-import { type AdminWorkspace, RequestError, request, useLoad } from './api.ts';
+import { RequestError, call, routes, useLoad } from './api.ts';
 
 const KIND_LABELS: Record<FieldKind, string> = {
   text: 'Short text',
@@ -53,13 +53,13 @@ const toField = (d: Draft): FieldDef => ({
 
 /** Custom types for one workspace. Built-in types are shown for reference and cannot be changed. */
 export function TypesPage({ workspaceId, onWorkspace }: { workspaceId: string | undefined; onWorkspace: (id: string) => void }) {
-  const workspaces = useLoad(() => request<AdminWorkspace[]>('GET', '/admin/workspaces'), []);
+  const workspaces = useLoad(() => call(routes.adminWorkspaces), []);
   const mine = (workspaces.data ?? []).filter((w) => w.role === 'admin');
   const current = mine.find((w) => w.id === workspaceId) ?? mine[0];
   useEffect(() => {
     if (current && current.id !== workspaceId) onWorkspace(current.id);
   }, [current, workspaceId, onWorkspace]);
-  const types = useLoad(() => (current ? request<ObjectType[]>('GET', `/workspaces/${current.id}/types`) : Promise.resolve([])), [current?.id]);
+  const types = useLoad(() => (current ? call(routes.types, { params: { id: current.id } }) : Promise.resolve([])), [current?.id]);
   const [open, setOpen] = useState<string | 'new'>();
   useEffect(() => setOpen(undefined), [current?.id]);
 
@@ -171,8 +171,9 @@ function TypeEditor({ workspaceId, type, taken, onSaved, onClose }: {
     setBusy(true);
     setError(undefined);
     try {
-      const saved = await request<ObjectType>('PUT', `/workspaces/${workspaceId}/types/${typeKey}`, {
-        label: label.trim(), fields: next, expectedVersion: type?.version ?? 0,
+      const saved = await call(routes.saveType, {
+        params: { id: workspaceId, key: typeKey },
+        body: { label: label.trim(), fields: next, expectedVersion: type?.version ?? 0 },
       });
       onSaved(saved);
     } catch (e) {

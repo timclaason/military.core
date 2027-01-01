@@ -1,6 +1,6 @@
 // Runs a host server and a script using only the installed packages. See scripts/check-packages.ts.
 import { bodies, FRAME } from '@military/api';
-import { LiveClient, RequestError, collaborators, createClient, loadVocabulary } from '@military/client';
+import { LiveClient, RequestError, collaborators, createClient, loadVocabulary, routes } from '@military/client';
 import { ARTIFACT_KINDS } from '@military/content/kinds';
 import { connect, migrate, findUser, undefinedTerms, workspaces } from '@military/core';
 import { MILITARY, defineVocabulary, mgrsToPosition, positionToMgrs } from '@military/domain';
@@ -30,6 +30,7 @@ const client = createClient({ baseUrl, credentials: { kind: 'dev', user: () => '
 check((await client.request('GET', '/me')).displayName === 'Ada', 'client talks to the plugin');
 check((await fetch(`${baseUrl}/mine`).then((r) => r.text())) === 'host route', 'host routes still served');
 check((await loadVocabulary(client)).defaultProcess === 'mdmp', 'the client loads the vocabulary');
+check((await client.call(routes.members, { params: { id: ws.id } }))[0]?.subject === 'ada', 'the client calls routes from the table');
 const refused = await client.request('POST', '/objects', {}).catch((e) => e);
 check(refused instanceof RequestError && refused.issues.length > 0, 'refusals carry field problems');
 

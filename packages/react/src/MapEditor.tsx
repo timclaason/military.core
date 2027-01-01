@@ -1,4 +1,5 @@
-import type { MapSettings, PlanObject } from '@military/api';
+import type { PlanObject } from '@military/api';
+import { routes } from '@military/api/routes';
 import {
   type MapFeature, MAP_COLORS, MAX_FEATURES, addLayer, deleteLayer, importGeoJson, mapParts, newId, readMap,
 } from '@military/content';
@@ -137,10 +138,10 @@ export default function MapEditor({ channel, userName, commented, onComment, foc
   onComment: (pending: PendingComment) => void;
   focusCell: { key: string } | undefined;
 }) {
-  const { request } = useClient();
+  const { call } = useClient();
   const { doc, canEdit } = channel;
   const plan = usePlan();
-  const settings = useLoad(() => request<MapSettings>('GET', '/map-settings'), []);
+  const settings = useLoad(() => call(routes.mapSettings), []);
   const others = useCollaborators(channel);
 
   const [version, bump] = useReducer((n: number) => n + 1, 0);
@@ -216,7 +217,7 @@ export default function MapEditor({ channel, userName, commented, onComment, foc
   /** Saves to the plan item itself, so the change appears everywhere and in the item's history. */
   async function saveObject(object: PlanObject, change: Record<string, unknown>, note: string) {
     try {
-      await request('PATCH', `/objects/${object.id}`, { expectedRevision: object.revision, data: { ...object.data, ...change }, note });
+      await call(routes.updateObject, { params: { id: object.id }, body: { expectedRevision: object.revision, data: { ...object.data, ...change }, note } });
       setMessage({ text: `${object.title}: ${note.toLowerCase()}.` });
     } catch (e) {
       setMessage({ text: `${object.title} was not changed. ${(e as Error).message}`, error: true });

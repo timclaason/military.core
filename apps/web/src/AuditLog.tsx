@@ -1,6 +1,6 @@
-import type { AuditEvent, AuditPage, AuditVerification, UserName } from '@military/api';
+import type { AuditEvent, AuditPage, Query } from '@military/api';
 import { useDeferredValue, useEffect, useState } from 'react';
-import { type AdminWorkspace, type Me, request, useLoad } from './api.ts';
+import { type Me, call, routes, useLoad } from './api.ts';
 
 interface Filters {
   workspaceId: string;
@@ -64,22 +64,23 @@ const startOf = (date: string, days = 0) => {
   return new Date(y!, m! - 1, d! + days).toISOString();
 };
 
-function query(filters: Filters, before?: number) {
-  const params = new URLSearchParams({ limit: String(PAGE) });
-  if (filters.workspaceId) params.set('workspaceId', filters.workspaceId);
-  if (filters.person) params.set('person', filters.person.subject);
-  if (filters.action) params.set('action', filters.action);
-  if (filters.from) params.set('from', startOf(filters.from));
-  // The "to" day is included.
-  if (filters.to) params.set('to', startOf(filters.to, 1));
-  if (before !== undefined) params.set('before', String(before));
-  return `/admin/audit?${params}`;
+function query(filters: Filters, before?: number): Query<'audit'> {
+  return {
+    limit: PAGE,
+    workspaceId: filters.workspaceId || undefined,
+    person: filters.person?.subject,
+    action: filters.action || undefined,
+    from: filters.from ? startOf(filters.from) : undefined,
+    // The "to" day is included.
+    to: filters.to ? startOf(filters.to, 1) : undefined,
+    before,
+  };
 }
 
 export function AuditPage({ me }: { me: Me }) {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
-  const workspaces = useLoad(() => request<AdminWorkspace[]>('GET', '/admin/workspaces'), []);
-  const actions = useLoad(() => request<string[]>('GET', '/admin/audit/actions'), []);
+  const workspaces = useLoad(() => call(routes.adminWorkspaces), []);
+  const actions = useLoad(() => call(routes.auditActions), []);
   const readable = (workspaces.data ?? []).filter((w) => me.isSystemAdmin || w.role === 'admin');
   const [page, setPage] = useState<AuditPage>();
   const [more, setMore] = useState(false);
@@ -91,7 +92,7 @@ export function AuditPage({ me }: { me: Me }) {
     let current = true;
     setLoading(true);
     setError(undefined);
-    request<AuditPage>('GET', query(filters)).then(
+    call(routes.audit, { query: query(filters) }).then(
       (found) => {
         if (!current) return;
         setPage(found);
@@ -109,7 +110,7 @@ export function AuditPage({ me }: { me: Me }) {
     if (!page) return;
     setLoading(true);
     try {
-      const found = await request<AuditPage>('GET', query(filters, page.events.at(-1)?.id));
+      const found = await call(routes.audit, { query: query(filters, page.events.at(-1)?.id) });
       setPage({
         events: [...page.events, ...found.events],
         titles: { ...page.titles, ...found.titles },
@@ -227,7 +228,7 @@ function PersonFilter({ value, onChange }: { value: Filters['person']; onChange:
   const [text, setText] = useState('');
   const q = useDeferredValue(text.trim());
   const found = useLoad(
-    () => (q.length >= 2 ? request<UserName[]>('GET', `/directory?q=${encodeURIComponent(q)}&includeDisabled=true`) : Promise.resolve([])),
+    () => (q.length >= 2 ? call(routes.directory, { query: { q, includeDisabled: 'true' } }) : Promise.resolve([])),
     [q],
   );
   if (value) {
@@ -269,7 +270,7 @@ function ChainCheck() {
     setBusy(true);
     setError(undefined);
     try {
-      setResult({ ...(await request<AuditVerification>('GET', '/audit/verify')), at: new Date() });
+      setResult({ ...(await call(routes.verifyAudit)), at: new Date() });
     } catch (e) {
       setError((e as Error).message);
     } finally {

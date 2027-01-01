@@ -21,6 +21,11 @@
       "types": "./dist/responses.d.ts",
       "default": "./dist/responses.js"
     },
+    "./routes": {
+      "@military/source": "./src/routes.ts",
+      "types": "./dist/routes.d.ts",
+      "default": "./dist/routes.js"
+    },
     "./schemas": {
       "@military/source": "./src/schemas.ts",
       "types": "./dist/schemas.d.ts",

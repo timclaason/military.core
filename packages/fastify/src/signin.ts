@@ -3,7 +3,7 @@
  * The server keeps the session; the browser holds only a cookie its scripts cannot read.
  * See docs/sign-in-and-admin.md.
  */
-import { CSRF_HEADER } from '@military/api';
+import { CSRF_HEADER, routes } from '@military/api';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { importPKCS8 } from 'jose';
 import * as client from 'openid-client';
@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { type OidcConfig, isLoopback } from './auth.ts';
 import { type Db, type Live, ApiError, audit, endSession, hashOf, newSecret, startSession, userForIdentity } from '@military/core';
 import { SESSION_COOKIE, SIGN_IN_COOKIE, cookie, setCookie } from './cookies.ts';
+import { handle } from './routes.ts';
 
 /** How long someone has to finish signing in at the identity provider. */
 const ATTEMPT_MINUTES = 10;
@@ -121,7 +122,7 @@ export function registerSignIn(app: FastifyInstance, db: Db, live: Live, config:
     return reply.header('set-cookie', cookies).redirect(attempt.return_to);
   });
 
-  app.post('/auth/logout', { schema: { hide: true } }, async (request, reply) => {
+  handle(app, routes.logout, async (request, reply) => {
     noStore(reply);
     requireFromApp(request, config.publicUrl);
     const signedOut = `${config.publicUrl}/?signin=signed_out`;

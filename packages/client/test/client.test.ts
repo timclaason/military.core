@@ -4,9 +4,9 @@ import type { Me, PlanObject, Workspace } from '@military/api';
 import { type Db, connect, migrate } from '@military/core';
 import { militaryApi } from '@military/fastify';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, expectTypeOf, test, vi } from 'vitest';
 import * as Y from 'yjs';
-import { type Channel, LiveClient, RequestError, collaborators, createClient } from '../src/index.ts';
+import { type Channel, LiveClient, RequestError, collaborators, createClient, routes } from '../src/index.ts';
 
 const USER = `client-${randomUUID().slice(0, 8)}`;
 let db: Db;
@@ -31,6 +31,19 @@ const dev = () => createClient({ baseUrl, credentials: { kind: 'dev', user: () =
 describe('requests', () => {
   test('returns parsed responses', async () => {
     expect(await dev().request<Me>('GET', '/me')).toMatchObject({ subject: USER, level: 'SECRET' });
+  });
+
+  test('calls routes from the table, with their parameters, query and body', async () => {
+    const client = dev();
+    const me = await client.call(routes.me);
+    expectTypeOf(me).toEqualTypeOf<Me>();
+    expect(me.subject).toBe(USER);
+    const made = await client.call(routes.createWorkspace, { body: { name: 'Routes', kind: 'exercise' } });
+    expect(await client.call(routes.members, { params: { id: made.id } })).toEqual([expect.objectContaining({ subject: USER, role: 'admin' })]);
+    const found = await client.call(routes.objects, { query: { workspaceId: made.id, limit: 5 } });
+    expect(found).toEqual([]);
+    // @ts-expect-error The route needs its path parameter.
+    await expect(client.call(routes.members)).rejects.toThrow('members needs the path parameter id');
   });
 
   test('reports refusals with the problems the server gave', async () => {
@@ -67,6 +80,9 @@ describe('requests', () => {
       new Response('a,b', { headers: { 'content-disposition': "attachment; filename*=UTF-8''Sync%20matrix.csv" } });
     const file = await createClient({ fetch: fake }).download('/artifacts/x/export?format=csv');
     expect(file.filename).toBe('Sync matrix.csv');
+    const urls: string[] = [];
+    await createClient({ fetch: async (url) => (urls.push(String(url)), fake()) }).download(routes.exportArtifact, { params: { id: 'x' }, query: { format: 'kml' } });
+    expect(urls).toEqual(['/api/v1/artifacts/x/export?format=kml']);
     expect(await file.blob.text()).toBe('a,b');
   });
 });

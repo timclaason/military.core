@@ -1,10 +1,10 @@
-import { isArtifact } from '@military/content';
+import { type ArtifactKind, isArtifact } from '@military/content';
 import { type Marking, type ObjectType, allowsEndpoints } from '@military/domain';
 import { type FormEvent, useEffect, useState } from 'react';
 import { Artifact, Versions } from './Artifact.tsx';
 import {
-  type Comment, type Impact, type Me, type Member, type PlanObject, type Related, type Revision, type Version, type Workspace,
-  RequestError, request, useLoad,
+  type Me, type PlanObject, type Workspace,
+  RequestError, call, routes, useLoad,
 } from './api.ts';
 import { Fields, Mark, MarkingInput, UnitSymbol, useLive, useVocabulary } from '@military/react';
 import { type PendingComment, Comments } from './Comments.tsx';
@@ -39,8 +39,8 @@ export function CreateObject({ me, workspace, types, objects, onSelect, onChange
     const [source, value] = start.split(':');
     try {
       const created = artifact
-        ? await request<PlanObject>('POST', '/artifacts', { ...base, [source!]: value })
-        : await request<PlanObject>('POST', '/objects', { ...base, data });
+        ? await call(routes.createArtifact, { body: { ...base, type: typeKey as ArtifactKind, [source!]: value } })
+        : await call(routes.createObject, { body: { ...base, data } });
       onChanged();
       onSelect(created.id);
     } catch (e) {
@@ -123,11 +123,11 @@ function Editor({ object: latest, me, workspace, types, onSaved, onDeleted }: Pr
   const save = (event: FormEvent) => {
     event.preventDefault();
     const body = { expectedRevision: object.revision, title, data, marking, ...(note.trim() ? { note } : {}) };
-    void run(async () => adopt(await request<PlanObject>('PATCH', `/objects/${object.id}`, body)), onSaved);
+    void run(async () => adopt(await call(routes.updateObject, { params: { id: object.id }, body })), onSaved);
   };
   const remove = () => {
     if (!confirm(`Delete "${object.title}"?`)) return;
-    void run(() => request('DELETE', `/objects/${object.id}?expectedRevision=${object.revision}`), onDeleted);
+    void run(() => call(routes.deleteObject, { params: { id: object.id }, query: { expectedRevision: object.revision } }), onDeleted);
   };
   return (
     <form onSubmit={save}>
@@ -180,7 +180,7 @@ function AddRelationship({ object, objects, onAdded }: { object: PlanObject; obj
   async function submit(event: FormEvent) {
     event.preventDefault();
     try {
-      await request('POST', '/relationships', { kind: kindKey, from: object.id, to: target });
+      await call(routes.createRelationship, { body: { kind: kindKey, from: object.id, to: target } });
       setTarget('');
       setError('');
       onAdded();
@@ -210,14 +210,14 @@ export function Detail(props: Props & { id: string; onMarking: (m: Marking) => v
   const { id, workspace, objects, onSelect, onChanged, onMarking, onClose } = props;
   const vocabulary = useVocabulary();
   const { data, error, reload } = useLoad(async () => {
-    const object = await request<PlanObject>('GET', `/objects/${id}`);
+    const object = await call(routes.object, { params: { id } });
     const [related, impact, revisions, comments, members, versions] = await Promise.all([
-      request<Related[]>('GET', `/objects/${id}/relationships`),
-      request<Impact>('GET', `/objects/${id}/impact`),
-      request<Revision[]>('GET', `/objects/${id}/revisions`),
-      request<Comment[]>('GET', `/objects/${id}/comments`),
-      request<Member[]>('GET', `/workspaces/${object.workspaceId}/members`),
-      isArtifact(object.type) ? request<Version[]>('GET', `/artifacts/${id}/versions`) : [],
+      call(routes.relationships, { params: { id } }),
+      call(routes.impact, { params: { id } }),
+      call(routes.revisions, { params: { id } }),
+      call(routes.comments, { params: { id } }),
+      call(routes.members, { params: { id: object.workspaceId } }),
+      isArtifact(object.type) ? call(routes.versions, { params: { id } }) : [],
     ]);
     return { object, related, impact, revisions, comments, members, versions };
   }, [id]);
@@ -299,7 +299,7 @@ export function Detail(props: Props & { id: string; onMarking: (m: Marking) => v
                 <span>{r.direction === 'out' ? <>This {label} {itemButton(r.object)}</> : <>{itemButton(r.object)} {label} this</>}</span>
                 <Mark marking={r.object.marking} />
                 {canEdit && !vocabulary.relationship(r.kind)?.automatic && (
-                  <button type="button" aria-label={`Remove relationship with ${r.object.title}`} onClick={() => act(request('DELETE', `/relationships/${r.id}`))}>
+                  <button type="button" aria-label={`Remove relationship with ${r.object.title}`} onClick={() => act(call(routes.removeRelationship, { params: { id: r.id } }))}>
                     Remove
                   </button>
                 )}
@@ -346,7 +346,7 @@ export function Detail(props: Props & { id: string; onMarking: (m: Marking) => v
                 <button
                   type="button"
                   aria-label={`Restore revision ${r.revision}`}
-                  onClick={() => act(request('POST', `/objects/${id}/restore`, { revision: r.revision, expectedRevision: object.revision }))}
+                  onClick={() => act(call(routes.restoreRevision, { params: { id }, body: { revision: r.revision, expectedRevision: object.revision } }))}
                 >
                   Restore
                 </button>

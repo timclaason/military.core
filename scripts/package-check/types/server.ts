@@ -1,10 +1,10 @@
 import type { Body, PlanObject, Review } from '@military/api';
 import { bodies } from '@military/api/schemas';
-import { type ApiClient, LiveClient, createClient } from '@military/client';
+import { type ApiClient, LiveClient, createClient, routes } from '@military/client';
 import { type ArtifactKind, readCoa } from '@military/content';
 import { type Actor, type Db, objects, reviews } from '@military/core';
 import { type Marking, type VocabularyDef, MILITARY, defineVocabulary } from '@military/domain';
-import { type MilitaryApiOptions, militaryApi } from '@military/fastify';
+import { type MilitaryApiOptions, handle, militaryApi } from '@military/fastify';
 import Fastify from 'fastify';
 import * as Y from 'yjs';
 
@@ -19,6 +19,10 @@ export async function host(db: Db, actor: Actor): Promise<PlanObject> {
   const app = Fastify();
   const options: MilitaryApiOptions = { db, auth: { mode: 'dev' }, rateLimit: false };
   await app.register(militaryApi, options);
+  // A host can serve a route from the table with its own handler; the response type is checked.
+  await app.register(async (api) => handle(api, routes.mapSettings, async () => ({ tiles: null })), { prefix: '/api/v2' });
+  // @ts-expect-error the handler must return the route's response
+  handle(app, routes.mapSettings, async () => ({ tile: null }));
   const review: Review[] = await reviews.listReviews(db, actor, undefined as never, 'plan').catch(() => []) as Review[];
   void review;
   const item = await objects.getObject(db, actor, 'id');
@@ -28,7 +32,9 @@ export async function host(db: Db, actor: Actor): Promise<PlanObject> {
 }
 
 export async function script(client: ApiClient = createClient({ baseUrl: 'https://plans.example.org' })) {
-  const items = await client.request<PlanObject[]>('GET', '/objects?limit=10');
+  const items: PlanObject[] = await client.call(routes.objects, { query: { limit: 10 } });
+  // @ts-expect-error the route needs its path parameter
+  void client.call(routes.object);
   const live = new LiveClient({ client });
   const kind: ArtifactKind = 'course_of_action';
   const coa = readCoa(new Y.Doc());
