@@ -8,7 +8,7 @@ import {
   type ReviewState,
 } from '@military/domain';
 import * as Y from 'yjs';
-import { type Actor, type Role, requireRole, visible } from './access.ts';
+import { type Actor, canSee, planRole, requireItemRole, visible } from './access.ts';
 import { loadVersion, toDoc, versionText } from './artifacts.ts';
 import { audit } from './audit.ts';
 import type { Db, Queryable } from './db.ts';
@@ -23,9 +23,6 @@ async function rolesOf(db: Queryable, planId: string, userId: string): Promise<S
   return new Set(rows.map((r) => r.role));
 }
 
-async function workspaceRole(db: Queryable, actor: Actor, workspaceId: string): Promise<Role> {
-  return requireRole(db, actor, workspaceId, 'viewer');
-}
 
 export async function listPeople(db: Db, actor: Actor, planId: string) {
   await planState(db, actor, planId);
@@ -47,15 +44,12 @@ export async function setPerson(
 ): Promise<void> {
   await db.tx(async (tx) => {
     const state = await planState(tx, actor, planId, true);
-    const role = await workspaceRole(tx, actor, state.plan.workspaceId);
+    const role = await planRole(tx, actor, planId);
     const mine = await rolesOf(tx, planId, actor.id);
-    if (!mine.has('owner') && role !== 'admin') throw forbidden("Only the plan's owners or a workspace admin name people in a plan");
-    const { rows } = await tx.query<{ id: string }>(
-      `select u.id from users u join memberships m on m.user_id = u.id and m.workspace_id = $2 where u.subject = $1`,
-      [input.subject, state.plan.workspaceId],
-    );
+    if (!mine.has('owner') && role !== 'admin') throw forbidden("Only the plan's owners or people who manage its sharing name people in it");
+    const { rows } = await tx.query<{ id: string }>(`select u.id from users u where u.subject = $1 and plan_role($2, u.id) > 0`, [input.subject, planId]);
     const userId = rows[0]?.id;
-    if (!userId) throw invalid('Only members of the workspace can be named in a plan');
+    if (!userId) throw invalid('Only people the plan is shared with can be named in it');
     if (input.assigned) {
       if (input.role === 'approver') await tx.query(`delete from plan_roles where plan_id = $1 and role = 'approver'`, [planId]);
       await tx.query(
@@ -112,7 +106,7 @@ async function reviewRows(db: Queryable, actor: Actor, where: string, params: un
      from reviews r
      join objects o on o.id = r.object_id and o.deleted_at is null
        and o.level = any($${n + 1}::text[]) and o.caveats <@ $${n + 2}::text[]
-       and exists (select 1 from memberships vm where vm.workspace_id = o.workspace_id and vm.user_id = $${n + 3}::uuid)
+       and ${canSee('o', `$${n + 3}::uuid`)}
      join users s on s.id = r.submitted_by
      join users a on a.id = r.approver_id
      left join users d on d.id = r.decided_by
@@ -202,7 +196,7 @@ function readable(db: Queryable, actor: Actor, alias: string, params: unknown[])
   const start = params.length;
   params.push(db.vocabulary.levelsUpTo(actor.level), actor.caveats, actor.id);
   return `(${alias}.level = any($${start + 1}::text[]) and ${alias}.caveats <@ $${start + 2}::text[]
-    and exists (select 1 from memberships vm where vm.workspace_id = ${alias}.workspace_id and vm.user_id = $${start + 3}::uuid))`;
+    and ${canSee(alias, `$${start + 3}::uuid`)})`;
 }
 
 type ObjectRow = Parameters<typeof toObject>[0];
@@ -368,16 +362,16 @@ async function getReview(db: Queryable, actor: Actor, id: string, lock = false):
 /** Submits an item in the plan, or the plan itself, to the plan's approver. */
 export async function submit(db: Db, actor: Actor, live: Live, planId: string, input: { objectId: string; note?: string | undefined }) {
   const state = await planState(db, actor, planId);
-  await requireRole(db, actor, state.plan.workspaceId, 'editor');
+  await requireItemRole(db, actor, state.plan, 'editor');
   if (!(await rolesOf(db, planId, actor.id)).has('owner')) throw forbidden("Only the plan's owners submit items for approval");
   const item = input.objectId === planId ? state.plan : await getObject(db, actor, input.objectId);
   if (item.id !== planId && !(await outputs(db, actor, planId)).some((o) => o.object.id === item.id)) {
     throw invalid('Only the plan and the items in it can be submitted with it');
   }
   const { rows: approvers } = await db.query<{ id: string; level: Level; caveats: string[]; member: boolean }>(
-    `select u.id, u.level, u.caveats, exists (select 1 from memberships m where m.user_id = u.id and m.workspace_id = $2) as member
+    `select u.id, u.level, u.caveats, exists (select 1 from objects o where o.id = $2 and ${canSee('o', 'u.id')}) as member
      from plan_roles r join users u on u.id = r.user_id where r.plan_id = $1 and r.role = 'approver'`,
-    [planId, state.plan.workspaceId],
+    [planId, item.id],
   );
   const approver = approvers[0];
   if (!approver) throw invalid("Name the plan's approver first");
@@ -657,9 +651,9 @@ export async function flagChanges(db: Db, live: Live, ids: string[], by: string 
       if (first.length > 0) live.changed([r.object_id, r.plan_id], by);
       const people = [r.approver_id, ...(await owners(db, r.plan_id))].filter((u) => u !== by);
       const { rows: users } = await db.query<{ id: string; level: Level; caveats: string[] }>(
-        `select u.id, u.level, u.caveats from users u join memberships m on m.user_id = u.id and m.workspace_id = $2
-         where u.id = any($1::uuid[])`,
-        [people, r.workspace_id],
+        `select u.id, u.level, u.caveats from users u
+         where u.id = any($1::uuid[]) and exists (select 1 from objects o where o.id = $2 and ${canSee('o', 'u.id')})`,
+        [people, r.object_id],
       );
       const cleared = users.filter((u) =>
         db.vocabulary.canAccess(u, { level: r.level, caveats: r.caveats }) &&

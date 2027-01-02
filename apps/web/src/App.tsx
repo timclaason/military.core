@@ -314,7 +314,7 @@ function Workbench({ me, workspace, route, go, onMarking }: {
       <nav aria-label="Plan items">
         <div className="tools">
           <input type="search" aria-label="Search items" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
-          {workspace.role !== 'viewer' && <button className="primary" onClick={() => setSelected('new')}>New item</button>}
+          {(workspace.role === 'editor' || workspace.role === 'admin') && <button className="primary" onClick={() => setSelected('new')}>New item</button>}
         </div>
         {error && <p className="error" role="alert">Could not refresh: {error}</p>}
         {visible.length === 0 && <p className="muted">{q ? 'No matches.' : 'Nothing here yet.'}</p>}

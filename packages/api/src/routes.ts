@@ -408,6 +408,42 @@ export const routes = defineRoutes({
     description: 'Reviews in progress that need you, as approver or as a reviewer who has not given an opinion',
   }),
 
+  // Sharing
+  sharing: route({
+    method: 'GET',
+    path: '/plans/:id/sharing',
+    params: 'id',
+    returns: returns<R.PlanSharing>(),
+    description: 'Who the plan is shared with, everyone it reaches, and your own role in it',
+  }),
+  share: route({
+    method: 'PUT',
+    path: '/plans/:id/sharing',
+    params: 'id',
+    body: 'share',
+    returns: returns<R.Ok>(),
+    description: "Shares the plan with a person, group or workspace in its organisation, or stops sharing with them. For the plan's managers.",
+  }),
+  shareCandidates: route({
+    method: 'GET',
+    path: '/plans/:id/sharing/candidates',
+    params: 'id',
+    query: 'candidates',
+    returns: returns<R.ShareCandidates>(),
+    description: "People, groups and workspaces in the plan's organisation to share it with",
+  }),
+  groups: route({ method: 'GET', path: '/groups', query: 'groups', returns: returns<R.Group[]>(), description: "An organisation's groups" }),
+  createGroup: route({ method: 'POST', path: '/groups', body: 'group', status: 201, returns: returns<R.Group>() }),
+  setGroupMember: route({ method: 'PUT', path: '/groups/:id/members', params: 'id', body: 'groupMember', returns: returns<R.Ok>() }),
+  deleteGroup: route({ method: 'DELETE', path: '/groups/:id', params: 'id', returns: returns<R.Ok>() }),
+  itemRole: route({
+    method: 'GET',
+    path: '/objects/:id/role',
+    params: 'id',
+    returns: returns<R.ItemRole>(),
+    description: 'Your role for the item: from its plan, or for an item in no plan, its workspace',
+  }),
+
   // Live content
   liveTicket: route({
     method: 'POST',

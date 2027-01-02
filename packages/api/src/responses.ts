@@ -77,7 +77,8 @@ export interface Workspace {
   name: string;
   kind: WorkspaceKind;
   allowSelfApproval: boolean;
-  role: WorkspaceRole;
+  /** Null where the caller is not a member but has a plan in the workspace shared with them, and sees only that. */
+  role: WorkspaceRole | null;
 }
 export interface AdminWorkspace {
   id: string;
@@ -104,6 +105,8 @@ export type AvailableProcess = ProcessDef & { workspaceId: string | null };
 export interface PlanObject {
   id: string;
   workspaceId: string;
+  /** The plan the item belongs to, whose sharing decides who may see it; a plan's is its own ID. Null for items in no plan. */
+  planId: string | null;
   type: string;
   title: string;
   data: ObjectData;
@@ -324,6 +327,44 @@ export interface AuditVerification {
   ok: boolean;
   checked: number;
   firstBadId?: string;
+}
+
+// Sharing
+
+/** One entry in a plan's sharing list. Through a workspace, each member gets at most their own workspace role. */
+export interface Grant {
+  id: string;
+  kind: 'user' | 'group' | 'workspace';
+  granteeId: string;
+  name: string;
+  /** A person's ID, or for a workspace how its members' roles are limited. */
+  detail: string | null;
+  role: WorkspaceRole;
+}
+/** Who a plan is shared with, everyone it reaches, and the caller's own role in it. */
+export interface PlanSharing {
+  planId: string;
+  role: WorkspaceRole;
+  grants: Grant[];
+  people: (UserName & { userId: string; role: WorkspaceRole })[];
+}
+export interface ShareCandidates {
+  people: UserName[];
+  groups: { id: string; name: string }[];
+  workspaces: { id: string; name: string }[];
+}
+/** A named set of people in an organisation, to share plans with. */
+export interface Group {
+  id: string;
+  orgId: string;
+  name: string;
+  members: UserName[];
+  /** Whether the caller administers the organisation and so manages its groups. */
+  canManage: boolean;
+}
+/** The caller's role for an item: from its plan, or for an item in no plan, its workspace. */
+export interface ItemRole {
+  role: WorkspaceRole;
 }
 
 /** The server's vocabulary: its levels, built-in types, relationships, processes, workspace kinds and templates. */

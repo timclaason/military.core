@@ -1,5 +1,5 @@
 import { type RelationshipKind, allowsEndpoints } from '@military/domain';
-import { type Actor, requireRole, visible } from './access.ts';
+import { type Actor, requireItemRole, visible } from './access.ts';
 import { audit } from './audit.ts';
 import type { Db, Queryable } from './db.ts';
 import { conflict, invalid, notFound } from './errors.ts';
@@ -77,7 +77,7 @@ export async function createRelationship(
     await tx.query('select pg_advisory_xact_lock(3)');
     const from = await getObject(tx, actor, input.from);
     const to = await getObject(tx, actor, input.to);
-    await requireRole(tx, actor, from.workspaceId, 'editor');
+    await requireItemRole(tx, actor, from, 'editor');
     if (!allowsEndpoints(kind, from.type, to.type)) throw invalid(`"${from.type} ${kind.label} ${to.type}" is not allowed`);
     if (kind.acyclic && (await wouldCycle(tx, actor, kind, from.id, to.id))) {
       throw conflict(`This would make a circular chain of "${kind.label}" relationships`);
@@ -111,7 +111,7 @@ export async function removeRelationship(db: Db, actor: Actor, id: string): Prom
     const ends = await objectsById(tx, actor, [rows[0].from_id, rows[0].to_id]);
     const from = ends.get(rows[0].from_id);
     if (!from || ends.size < 2) throw notFound('Relationship');
-    await requireRole(tx, actor, from.workspaceId, 'editor');
+    await requireItemRole(tx, actor, from, 'editor');
     const kind = tx.vocabulary.relationship(rows[0].kind);
     if (kind?.automatic) throw invalid(`Change this in ${kind.changedIn ?? 'the application'} instead`);
     await tx.query('update relationships set removed_at = now(), removed_by = $2 where id = $1', [id, actor.id]);

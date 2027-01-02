@@ -70,6 +70,15 @@ export function parseMarking(text: string, name: string, vocabulary: Vocabulary 
   return { level, caveats };
 }
 
+/** API requests allowed from one address in a minute: `RATE_LIMIT_PER_MINUTE`, 600 by default. */
+export function rateLimitFromEnv(env: NodeJS.ProcessEnv): number | undefined {
+  const value = env.RATE_LIMIT_PER_MINUTE;
+  if (value === undefined || value === '') return undefined;
+  const limit = Number(value);
+  if (!Number.isInteger(limit) || limit < 1) throw new Error('RATE_LIMIT_PER_MINUTE must be a whole number of at least 1');
+  return limit;
+}
+
 export function tilesFromEnv(env: NodeJS.ProcessEnv): TileSource | undefined {
   const url = env.MAP_TILES_URL;
   if (!url) return undefined;

@@ -225,15 +225,19 @@ export function Detail(props: Props & { id: string; onMarking: (m: Marking) => v
   const vocabulary = useVocabulary();
   const { data, error, reload } = useLoad(async () => {
     const object = await call(routes.object, { params: { id } });
-    const [related, impact, revisions, comments, members, versions] = await Promise.all([
+    const [related, impact, revisions, comments, members, versions, { role }] = await Promise.all([
       call(routes.relationships, { params: { id } }),
       call(routes.impact, { params: { id } }),
       call(routes.revisions, { params: { id } }),
       call(routes.comments, { params: { id } }),
-      call(routes.members, { params: { id: object.workspaceId } }),
+      // The people who can see the item, to mention: those its plan is shared with, or its workspace's members.
+      object.planId
+        ? call(routes.sharing, { params: { id: object.planId } }).then((s) => s.people)
+        : call(routes.members, { params: { id: object.workspaceId } }),
       isArtifact(object.type) ? call(routes.versions, { params: { id } }) : [],
+      call(routes.itemRole, { params: { id } }),
     ]);
-    return { object, related, impact, revisions, comments, members, versions };
+    return { object, related, impact, revisions, comments, members, versions, role };
   }, [id]);
   const live = useLive();
   useEffect(() => live.subscribe((e) => { if (e.t === 'changed') reload(); }), [live, reload]);
@@ -255,8 +259,9 @@ export function Detail(props: Props & { id: string; onMarking: (m: Marking) => v
 
   if (error && !data) return <p className="error" role="alert">{error}</p>;
   if (!data) return <p>Loading…</p>;
-  const { object, related, impact, revisions, comments, members, versions } = data;
-  const canEdit = workspace.role !== 'viewer';
+  const { object, related, impact, revisions, comments, members, versions, role } = data;
+  // What may be done to the item follows its plan's sharing, or for an item in no plan, its workspace.
+  const canEdit = role !== 'viewer';
   const changed = () => { reload(); onChanged(); };
   const act = (work: Promise<unknown>) =>
     work.then(() => { setActionError(''); changed(); }, (e: Error) => setActionError(e.message));
@@ -265,7 +270,7 @@ export function Detail(props: Props & { id: string; onMarking: (m: Marking) => v
     <button type="button" className="link" onClick={() => onSelect(o.id)}>{o.title}</button>
   );
 
-  const editor = <Editor {...props} object={object} onSaved={changed} onDeleted={() => { onChanged(); onClose(); }} />;
+  const editor = <Editor {...props} workspace={{ ...workspace, role }} object={object} onSaved={changed} onDeleted={() => { onChanged(); onClose(); }} />;
 
   return (
     <article>

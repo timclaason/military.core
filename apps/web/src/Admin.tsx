@@ -16,11 +16,12 @@ export interface AdminRights {
   workspaces: boolean;
   caveats: boolean;
   types: boolean;
+  groups: boolean;
   audit: boolean;
 }
 
 /** Who sees which screen. The server checks every change again. */
-export function adminRights(me: Me, workspaces: { role: string }[]): AdminRights {
+export function adminRights(me: Me, workspaces: { role: string | null; parentId: string | null }[]): AdminRights {
   const workspaceAdmin = workspaces.some((w) => w.role === 'admin');
   return {
     people: me.isSystemAdmin || me.isSecurityOfficer,
@@ -28,11 +29,13 @@ export function adminRights(me: Me, workspaces: { role: string }[]): AdminRights
     caveats: me.isSecurityOfficer,
     // Types belong to a workspace, so only its admins change them.
     types: workspaceAdmin,
+    // Groups belong to an organisation, a top-level workspace, and its admins manage them.
+    groups: me.isSystemAdmin || workspaces.some((w) => w.role === 'admin' && w.parentId === null),
     audit: me.isSystemAdmin || workspaceAdmin,
   };
 }
 
-const LABELS: Record<AdminSection, string> = { people: 'People', workspaces: 'Workspaces', caveats: 'Caveats', types: 'Types', audit: 'Audit log' };
+const LABELS: Record<AdminSection, string> = { people: 'People', workspaces: 'Workspaces', groups: 'Groups', caveats: 'Caveats', types: 'Types', audit: 'Audit log' };
 
 export function AdminPage({ me, rights, section, item, go, onWorkspacesChanged }: {
   me: Me;
@@ -58,6 +61,7 @@ export function AdminPage({ me, rights, section, item, go, onWorkspacesChanged }
       <main className="single admin">
         {shown === 'people' && <People me={me} selected={item} onSelect={(id) => go('people', id)} />}
         {shown === 'workspaces' && <Workspaces me={me} selected={item} onSelect={(id) => go('workspaces', id)} onChanged={onWorkspacesChanged} />}
+        {shown === 'groups' && <Groups me={me} orgId={item} onOrg={(id) => go('groups', id, true)} />}
         {shown === 'caveats' && <Caveats />}
         {shown === 'types' && <TypesPage workspaceId={item} onWorkspace={(id) => go('types', id, true)} />}
         {shown === 'audit' && <AuditPage me={me} />}
@@ -537,9 +541,11 @@ function NameAdmin({ me, workspace, onChanged }: { me: Me; workspace: AdminWorks
 }
 
 /** Finds a person by name, ID or email. The directory gives names and IDs only. */
-function AddPerson({ label, exclude, roles, onAdd, busy }: {
+function AddPerson({ label, exclude, roles, onAdd, busy, action }: {
   label: string;
   exclude: string[];
+  /** The button's text when there is one role to give. */
+  action?: string;
   roles: readonly WorkspaceRole[];
   onAdd: (subject: string, role: WorkspaceRole) => void;
   busy: boolean;
@@ -596,7 +602,7 @@ function AddPerson({ label, exclude, roles, onAdd, busy }: {
             {roles.map((r) => <option key={r}>{r}</option>)}
           </select>
         )}
-        <button type="submit" className="primary" disabled={busy || !picked}>{roles.length > 1 ? 'Add' : `Name as admin`}</button>
+        <button type="submit" className="primary" disabled={busy || !picked}>{roles.length > 1 ? 'Add' : (action ?? 'Name as admin')}</button>
       </div>
     </form>
   );
@@ -666,5 +672,74 @@ function Caveats() {
         <button type="submit" className="primary" disabled={busy || !name.trim()}>Add caveat</button>
       </form>
     </div>
+  );
+}
+
+// Groups
+
+/** An organisation's groups, which plans can be shared with. */
+function Groups({ me, orgId, onOrg }: { me: Me; orgId: string | undefined; onOrg: (id: string) => void }) {
+  const list = useLoad(() => call(routes.adminWorkspaces), []);
+  const orgs = (list.data ?? []).filter((w) => w.parentId === null && (me.isSystemAdmin || w.role === 'admin'));
+  const org = orgs.find((o) => o.id === orgId) ?? orgs[0];
+  useEffect(() => {
+    if (org && org.id !== orgId) onOrg(org.id);
+  }, [org, orgId, onOrg]);
+  const groups = useLoad(async () => (org ? call(routes.groups, { query: { orgId: org.id } }) : []), [org?.id]);
+  const { error, busy, run } = useAction();
+  const [name, setName] = useState('');
+  if (list.error) return <Problem error={list.error} />;
+  if (!list.data) return <p>Loading…</p>;
+  if (!org) return <p className="muted">You do not administer an organisation.</p>;
+  return (
+    <section className="page-wide" aria-labelledby="groups-heading">
+      <header className="admin-head">
+        <h2 id="groups-heading">Groups</h2>
+        {orgs.length > 1 && (
+          <select aria-label="Organisation" value={org.id} onChange={(e) => onOrg(e.target.value)}>
+            {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          </select>
+        )}
+      </header>
+      <p className="muted">
+        Groups are named sets of people in {org.name}. A plan shared with a group reaches everyone in it, and changes to the group change who can see the plan.
+      </p>
+      <form className="add-link" onSubmit={(e) => { e.preventDefault(); void run(() => call(routes.createGroup, { body: { orgId: org.id, name: name.trim() } }), () => { setName(''); groups.reload(); }); }}>
+        <input aria-label="New group name" placeholder="For example, Logistics cell" value={name} required maxLength={300} onChange={(e) => setName(e.target.value)} />
+        <button className="primary" disabled={busy || !name.trim()}>Create group</button>
+      </form>
+      <Problem error={error ?? groups.error} />
+      {(groups.data ?? []).length === 0 && <p className="muted">No groups yet.</p>}
+      {(groups.data ?? []).map((g) => (
+        <section key={g.id} className="panel" aria-labelledby={`group-${g.id}`}>
+          <header className="admin-head">
+            <h3 id={`group-${g.id}`}>{g.name} <span className="muted">· {g.members.length} {g.members.length === 1 ? 'person' : 'people'}</span></h3>
+            <button type="button" className="link quiet" disabled={busy}
+              onClick={() => { if (confirm(`Delete the group "${g.name}"? Plans shared with it will no longer reach its members through it.`)) void run(() => call(routes.deleteGroup, { params: { id: g.id } }), groups.reload); }}>
+              Delete group
+            </button>
+          </header>
+          <ul className="rows">
+            {g.members.map((m) => (
+              <li key={m.subject}>
+                <span>{m.displayName} <span className="admin-sub">{m.subject}</span></span>
+                <button type="button" className="link quiet" disabled={busy} aria-label={`Remove ${m.displayName} from ${g.name}`}
+                  onClick={() => void run(() => call(routes.setGroupMember, { params: { id: g.id }, body: { subject: m.subject, member: false } }), groups.reload)}>
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+          <AddPerson
+            label={`Add to ${g.name}`}
+            exclude={g.members.map((m) => m.subject)}
+            roles={['viewer']}
+            action="Add to group"
+            busy={busy}
+            onAdd={(subject) => run(() => call(routes.setGroupMember, { params: { id: g.id }, body: { subject, member: true } }), groups.reload)}
+          />
+        </section>
+      ))}
+    </section>
   );
 }

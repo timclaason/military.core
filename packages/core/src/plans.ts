@@ -8,7 +8,7 @@ import {
   type StepStatus,
   findSlot,
 } from '@military/domain';
-import { type Actor, requireRole, visible } from './access.ts';
+import { type Actor, requireItemRole, requireWorkspaceAccess, visible } from './access.ts';
 import { createArtifact } from './artifacts.ts';
 import { audit } from './audit.ts';
 import type { Db, Queryable } from './db.ts';
@@ -72,7 +72,7 @@ const APPROVAL_SQL = `select r.state from reviews r
 
 /** The workspace's plans that the actor may see, with each step's status. */
 export async function listPlans(db: Db, actor: Actor, workspaceId: string) {
-  await requireRole(db, actor, workspaceId, 'viewer');
+  await requireWorkspaceAccess(db, actor, workspaceId);
   const params: unknown[] = [workspaceId];
   const condition = visible(db, actor, 'o', params);
   const { rows } = await db.query<Parameters<typeof toObject>[0] & { process: StoredProcess; step_status: Record<string, StepStatus>; approval: string | null }>(
@@ -136,7 +136,7 @@ async function actionState(live: Live, action: StepAction, current: PlanOutput[]
 /** Runs a step action. `add_options` adds the plan's items to its decision matrix as options. */
 export async function runAction(db: Db, actor: Actor, live: Live, planId: string, stepKey: string, actionKey: string) {
   const state = await planState(db, actor, planId);
-  await requireRole(db, actor, state.plan.workspaceId, 'editor');
+  await requireItemRole(db, actor, state.plan, 'editor');
   const step = state.process.steps.find((s) => s.key === stepKey);
   const action = step?.actions?.find((a) => a.key === actionKey);
   if (!step || !action) throw notFound('Action');
@@ -186,7 +186,7 @@ export async function addToPlan(db: Db, actor: Actor, planId: string, input: { s
     // The same lock as other relationship changes, so checks and inserts cannot interleave.
     await tx.query('select pg_advisory_xact_lock(3)');
     const state = await planState(tx, actor, planId, true);
-    await requireRole(tx, actor, state.plan.workspaceId, 'editor');
+    await requireItemRole(tx, actor, state.plan, 'editor');
     const slot = input.slot === undefined ? undefined : usableSlot(state.process, input.slot);
     const item = await getObject(tx, actor, input.objectId);
     if (item.id === planId) throw invalid('A plan cannot hold itself');
@@ -247,7 +247,7 @@ export async function createInPlan(
 ): Promise<PlanOutput> {
   // Checked first so a refused request leaves no item behind. addToPlan checks again under its lock.
   const state = await planState(db, actor, planId);
-  await requireRole(db, actor, state.plan.workspaceId, 'editor');
+  await requireItemRole(db, actor, state.plan, 'editor');
   const slot = input.slot === undefined ? undefined : usableSlot(state.process, input.slot);
   if (slot?.choose) throw invalid(`"${slot.label}" is filled by choosing an item that is already in the plan`);
   if (slot) await checkRoom(db, actor, planId, slot);
@@ -260,7 +260,7 @@ export async function createInPlan(
         id: planId,
         hHour: typeof state.plan.data.hHour === 'string' ? state.plan.data.hHour : undefined,
       })
-    : await createObject(db, actor, { ...base, type, data: { ...slot?.data, ...input.data } });
+    : await createObject(db, actor, { ...base, type, data: { ...slot?.data, ...input.data }, planId });
   return addToPlan(db, actor, planId, { slot: slot?.key, objectId: item.id });
 }
 
@@ -272,7 +272,7 @@ export async function removeFromSlot(db: Db, actor: Actor, planId: string, relat
   return db.tx(async (tx) => {
     await tx.query('select pg_advisory_xact_lock(3)');
     const state = await planState(tx, actor, planId, true);
-    await requireRole(tx, actor, state.plan.workspaceId, 'editor');
+    await requireItemRole(tx, actor, state.plan, 'editor');
     const current = await outputs(tx, actor, planId);
     const target = current.find((o) => o.relationshipId === relationshipId);
     if (!target) throw notFound('Plan item');
@@ -302,7 +302,7 @@ export async function removeFromPlan(db: Db, actor: Actor, planId: string, objec
   return db.tx(async (tx) => {
     await tx.query('select pg_advisory_xact_lock(3)');
     const state = await planState(tx, actor, planId, true);
-    await requireRole(tx, actor, state.plan.workspaceId, 'editor');
+    await requireItemRole(tx, actor, state.plan, 'editor');
     const removed = (await outputs(tx, actor, planId)).filter((o) => o.object.id === objectId);
     if (removed.length === 0) throw notFound('Plan item');
     await unlink(tx, actor, removed);
@@ -328,7 +328,7 @@ async function unlink(db: Queryable, actor: Actor, removed: PlanOutput[]): Promi
 export async function setStepStatus(db: Db, actor: Actor, planId: string, step: string, status: StepStatus): Promise<void> {
   await db.tx(async (tx) => {
     const state = await planState(tx, actor, planId, true);
-    await requireRole(tx, actor, state.plan.workspaceId, 'editor');
+    await requireItemRole(tx, actor, state.plan, 'editor');
     if (!state.process.steps.some((s) => s.key === step)) throw invalid(`The plan's process has no step "${step}"`);
     await tx.query(`update plans set step_status = step_status || jsonb_build_object($2::text, $3::text) where object_id = $1`, [
       planId,

@@ -19,6 +19,7 @@ import { Fields, Mark, MarkingInput, UnitSymbol, useLive, useVocabulary } from '
 import { CreateObject, Detail, issueMap } from './Detail.tsx';
 import { ApprovalBadge, BaselineLine, PeoplePanel, ReviewPanel, approvalOf, rolesOf } from './Review.tsx';
 import type { Route } from './route.ts';
+import { SharingPanel } from './Sharing.tsx';
 
 interface Shared {
   me: Me;
@@ -85,7 +86,8 @@ export function PlansPage({ me, workspace, types, count, onOpen, onBrowse }: {
   const list = useLoad(() => call(routes.plans, { query: { workspaceId: workspace.id } }), [workspace.id]);
   useReloadOnChange(list.reload);
   const [creating, setCreating] = useState(false);
-  const canEdit = workspace.role !== 'viewer';
+  // Someone with only a shared plan here, and no role in the workspace, cannot start plans in it.
+  const canEdit = workspace.role === 'editor' || workspace.role === 'admin';
 
   return (
     <div className="page-wide">
@@ -152,6 +154,7 @@ function NewPlan({ me, workspace, types, onCreated, onCancel }: {
   const vocabulary = useVocabulary();
   const [processKey, setProcessKey] = useState(vocabulary.defaultProcess);
   const [marking, setMarking] = useState<Marking>(vocabulary.lowestMarking);
+  const [sharing, setSharing] = useState<'private' | 'workspace'>('private');
   const [error, setError] = useState('');
   const process = processes.data?.find((p) => p.key === processKey);
 
@@ -159,7 +162,7 @@ function NewPlan({ me, workspace, types, onCreated, onCancel }: {
     event.preventDefault();
     try {
       const created = await call(routes.createObject, {
-        body: { workspaceId: workspace.id, type: 'plan', title, data: { kind }, marking, process: processKey },
+        body: { workspaceId: workspace.id, type: 'plan', title, data: { kind }, marking, process: processKey, sharing },
       });
       onCreated(created.id);
     } catch (e) {
@@ -191,6 +194,15 @@ function NewPlan({ me, workspace, types, onCreated, onCancel }: {
         )}
       </div>
       <MarkingInput value={marking} onChange={setMarking} holder={me} />
+      <fieldset className="field">
+        <legend>Who can see it</legend>
+        <label className="inline">
+          <input type="radio" name="plan-sharing" checked={sharing === 'private'} onChange={() => setSharing('private')} /> Only me, until I share it
+        </label>
+        <label className="inline">
+          <input type="radio" name="plan-sharing" checked={sharing === 'workspace'} onChange={() => setSharing('workspace')} /> Everyone in {workspace.name}, each at their role there
+        </label>
+      </fieldset>
       {(error || processes.error) && <p className="error" role="alert">{error || processes.error}</p>}
       <p className="actions">
         <button className="primary">Create plan</button>
@@ -212,6 +224,8 @@ export function PlanHome(props: Shared & {
   const view = useLoad(() => call(routes.plan, { params: { id: planId } }), [planId]);
   const people = useLoad(() => call(routes.planPeople, { params: { id: planId } }), [planId]);
   const reviewList = useLoad(() => call(routes.reviews, { params: { id: planId } }), [planId]);
+  const sharing = useLoad(() => call(routes.sharing, { params: { id: planId } }), [planId]);
+  useReloadOnChange(sharing.reload);
   useReloadOnChange(view.reload);
   useReloadOnChange(people.reload);
   useReloadOnChange(reviewList.reload);
@@ -230,7 +244,9 @@ export function PlanHome(props: Shared & {
   }, [data, item, reviews, onMarking, detailMarking, changeMarkings, vocabulary]);
 
   if (view.error && !data) return <p className="error notice" role="alert">{view.error}</p>;
-  if (!data) return <p className="notice">Loading…</p>;
+  if (!data || !sharing.data) return <p className="notice">Loading…</p>;
+  // Inside a plan, what someone may do follows the plan's sharing rather than their role in the workspace.
+  const inPlan = { ...props, workspace: { ...props.workspace, role: sharing.data.role } };
   const status = new Map(data.steps.map((s) => [s.key, s.status]));
   const steps = data.process.steps.filter((s) => !s.retired).map((s) => ({ ...s, status: status.get(s.key) ?? 'Not started' as StepStatus }));
   // Without a step named in the address, the page shows what is in the plan.
@@ -239,7 +255,7 @@ export function PlanHome(props: Shared & {
   const toStep = (key: string) => go({ page: 'plan', plan: planId, step: key });
   const toContents = () => go({ page: 'plan', plan: planId });
   const open = (id: string) => go({ page: 'plan', plan: planId, step: current?.key, item: id });
-  const reload = () => { view.reload(); people.reload(); reviewList.reload(); props.onChanged(); };
+  const reload = () => { view.reload(); people.reload(); reviewList.reload(); sharing.reload(); props.onChanged(); };
   const team = people.data ?? [];
   const approvalSlots = new Set(data.process.steps.flatMap((s) => s.outputs).filter((o) => o.approval).map((o) => o.key));
   const planApproval = approvalOf(reviews, planId);
@@ -259,7 +275,7 @@ export function PlanHome(props: Shared & {
             planId={planId}
             objectId={item}
             me={props.me}
-            workspace={props.workspace}
+            workspace={inPlan.workspace}
             people={team}
             reviews={reviews}
             needsApproval={item === planId || data.outputs.some((o) => o.object.id === item && o.slot !== null && approvalSlots.has(o.slot))}
@@ -271,7 +287,7 @@ export function PlanHome(props: Shared & {
         )}
         <Detail
           key={item}
-          {...props}
+          {...inPlan}
           id={item}
           onMarking={setDetailMarking}
           onSelect={open}
@@ -298,7 +314,8 @@ export function PlanHome(props: Shared & {
         </div>
         <button type="button" onClick={() => open(planId)}>Plan details and approval</button>
       </header>
-      <PeoplePanel planId={planId} workspace={props.workspace} me={props.me} people={team} onChanged={reload} />
+      <SharingPanel sharing={sharing.data} me={props.me} onChanged={reload} />
+      <PeoplePanel planId={planId} workspace={inPlan.workspace} me={props.me} people={team} onChanged={reload} />
       <div className="plan-body">
         <div className="plan-nav">
           <nav aria-label="Plan" className="steps">
@@ -323,8 +340,8 @@ export function PlanHome(props: Shared & {
           </nav>
         </div>
         {current
-          ? <StepView key={current.key} {...props} view={data} step={current} steps={steps} open={open} toStep={toStep} reload={reload} people={team} reviews={reviews} />
-          : <ContentsView {...props} view={data} steps={steps} suggested={suggested} open={open} toStep={toStep} reload={reload} reviews={reviews} />}
+          ? <StepView key={current.key} {...inPlan} view={data} step={current} steps={steps} open={open} toStep={toStep} reload={reload} people={team} reviews={reviews} />
+          : <ContentsView {...inPlan} view={data} steps={steps} suggested={suggested} open={open} toStep={toStep} reload={reload} reviews={reviews} />}
       </div>
     </div>
   );

@@ -151,10 +151,14 @@ await link(bridge, 'located_at', phaseLine);
 await link(pir, 'informs', decision);
 await link(decision, 'decides', seize);
 
-const plan = await add('plan', 'OPLAN 27-01 Granite Ford', {
-  kind: 'Operation plan',
-  hHour: '2027-03-12T02:00:00Z',
-  summary: 'Secure the Granite River crossing so the division can pass.',
+// The staff works on the plan together: everyone in the exercise sees it at their own role.
+const { id: plan } = await createObject(db, planner, {
+  workspaceId: exercise.id,
+  type: 'plan',
+  title: 'OPLAN 27-01 Granite Ford',
+  data: { kind: 'Operation plan', hHour: '2027-03-12T02:00:00Z', summary: 'Secure the Granite River crossing so the division can pass.' },
+  marking: { level: 'UNCLASSIFIED', caveats: [] },
+  sharing: 'workspace',
 });
 
 async function artifact(type: ArtifactKind, title: string, doc: Y.Doc) {
@@ -270,6 +274,11 @@ const slots: [string, string][] = [
   ['decision_points', decision], ['order', orderId],
 ];
 for (const [slot, objectId] of slots) await addToPlan(db, planner, plan, { slot, objectId });
+// They were made before the plan, for the story's sake; they belong to it, as if made in it.
+await db.query(
+  `update objects set plan_id = $1 where plan_id is null and id in (select from_id from relationships where kind = 'in_plan' and to_id = $1)`,
+  [plan],
+);
 for (const step of ['receipt', 'mission_analysis', 'coa_development', 'coa_analysis']) await setStepStatus(db, planner, plan, step, 'Done');
 await setStepStatus(db, planner, plan, 'coa_comparison', 'In progress');
 await setPerson(db, planner, plan, { subject: 'commander', role: 'approver', assigned: true });

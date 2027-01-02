@@ -38,7 +38,7 @@ export function ApprovalBadge({ state, changed }: { state: ApprovalState; change
 
 export const rolesOf = (people: PlanPerson[], me: Me) => new Set(people.filter((p) => p.subject === me.subject).map((p) => p.role));
 
-/** The people named in a plan. Owners and workspace admins can change them. */
+/** The people named in a plan. Owners and the plan's managers can change them. */
 export function PeoplePanel({ planId, workspace, me, people, onChanged }: {
   planId: string;
   workspace: Workspace;
@@ -46,8 +46,9 @@ export function PeoplePanel({ planId, workspace, me, people, onChanged }: {
   people: PlanPerson[];
   onChanged: () => void;
 }) {
+  // Owners and the plan's managers name people, from those the plan is shared with.
   const canChange = rolesOf(people, me).has('owner') || workspace.role === 'admin';
-  const members = useLoad(async () => (canChange ? call(routes.members, { params: { id: workspace.id } }) : []), [workspace.id, canChange]);
+  const members = useLoad(async () => (canChange ? (await call(routes.sharing, { params: { id: planId } })).people : []), [planId, canChange]);
   const [subject, setSubject] = useState('');
   const [role, setRole] = useState<PlanRole>('reviewer');
   const reviewerCount = people.filter((p) => p.role === 'reviewer').length;

@@ -38,6 +38,8 @@ async function newPlan(extra: object = {}, workspaceId = ws) {
     title: 'OPLAN Test',
     data: { kind: 'Operation plan' },
     marking: U,
+    // These tests are about plans, not sharing: everyone in the workspace sees them at their own role.
+    sharing: 'workspace',
     ...extra,
   });
   expect(r.status).toBe(201);

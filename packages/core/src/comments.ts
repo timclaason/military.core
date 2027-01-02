@@ -1,5 +1,5 @@
 import { type Level, type Marking } from '@military/domain';
-import { type Actor, requireRole, visible } from './access.ts';
+import { type Actor, canSee, requireItemRole, visible } from './access.ts';
 import { audit } from './audit.ts';
 import type { Db } from './db.ts';
 import { invalid, notFound } from './errors.ts';
@@ -50,14 +50,14 @@ export interface NewComment {
   threadId?: string | undefined;
   quote?: string | undefined;
   anchor?: string | undefined;
-  /** User IDs of workspace members to notify. */
+  /** User IDs of people who can see the item, to notify. */
   mentions: string[];
 }
 
 export async function addComment(db: Db, actor: Actor, objectId: string, input: NewComment) {
   return db.tx(async (tx) => {
     const object = await getObject(tx, actor, objectId, true);
-    await requireRole(tx, actor, object.workspaceId, 'editor');
+    await requireItemRole(tx, actor, object, 'editor');
     if (input.threadId) {
       const { rows } = await tx.query(
         `select 1 from comments where id = $1 and object_id = $2 and thread_id is null
@@ -79,11 +79,11 @@ export async function addComment(db: Db, actor: Actor, objectId: string, input: 
     const { rows: notified } = await tx.query<{ user_id: string }>(
       `insert into notifications (user_id, comment_id, reason)
        select m.user_id, $1::uuid, case when m.user_id = any($2::uuid[]) then 'mention' else 'reply' end
-       from memberships m
-       where m.workspace_id = $3 and m.user_id <> $4 and (m.user_id = any($2::uuid[]) or m.user_id in (
+       from (select u.id as user_id from users u join objects o on o.id = $3 where ${canSee('o', 'u.id')}) m
+       where m.user_id <> $4 and (m.user_id = any($2::uuid[]) or m.user_id in (
          select c.author_id from comments c where c.id = $5::uuid or c.thread_id = $5::uuid))
        returning user_id`,
-      [id, input.mentions, object.workspaceId, actor.id, input.threadId ?? null],
+      [id, input.mentions, object.id, actor.id, input.threadId ?? null],
     );
     await audit(tx, {
       actorId: actor.id,
@@ -108,7 +108,7 @@ export async function setResolved(db: Db, actor: Actor, commentId: string, resol
     const object = await getObject(tx, actor, rows[0].object_id).catch(() => {
       throw notFound('Comment');
     });
-    await requireRole(tx, actor, object.workspaceId, 'editor');
+    await requireItemRole(tx, actor, object, 'editor');
     if (rows[0].thread_id) throw invalid('Resolve the comment that started the thread');
     await tx.query(
       `update comments set resolved_at = case when $2::boolean then now() end,

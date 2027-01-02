@@ -1,7 +1,7 @@
 import { type ArtifactKind, coaParts, initialContent, isArtifact, plainText, referencedIds, replaceContent, scopeDocument } from '@military/content';
 import { type Level, type Marking, BLANK_TEMPLATE } from '@military/domain';
 import * as Y from 'yjs';
-import { type Actor, requireRole, visible } from './access.ts';
+import { type Actor, requireItemRole, visible } from './access.ts';
 import { audit } from './audit.ts';
 import type { Db, Queryable } from './db.ts';
 import { invalid, notFound } from './errors.ts';
@@ -50,7 +50,7 @@ export async function createArtifact(
   actor: Actor,
   live: Live,
   input: { workspaceId: string; type: ArtifactKind; title: string; marking: Marking; template?: string | undefined; copyFrom?: string | undefined },
-  /** The plan a new item is being created in. */
+  /** The plan a new item is being created in, which it then belongs to. */
   plan?: { id: string; hHour?: string | undefined },
 ): Promise<PlanObject> {
   let content: Uint8Array | undefined;
@@ -71,7 +71,7 @@ export async function createArtifact(
     content = fitToPlan(input.type, initialContent(input.type, outline), plan);
   }
   const { template: _, copyFrom: __, ...object } = input;
-  const created = await db.tx((tx) => createObjectIn(tx, actor, { ...object, data: {} }, content));
+  const created = await db.tx((tx) => createObjectIn(tx, actor, { ...object, data: {}, planId: plan?.id }, content));
   const doc = toDoc([content]);
   await storeIndex(db, actor, created.id, plainText(input.type, doc), referencedIds(input.type, doc));
   return created;
@@ -197,7 +197,7 @@ export async function versionText(db: Queryable, actor: Actor, id: string, versi
 
 export async function restoreVersion(db: Db, actor: Actor, live: Live, id: string, version: number): Promise<void> {
   const object = await getArtifact(db, actor, id);
-  await requireRole(db, actor, object.workspaceId, 'editor');
+  await requireItemRole(db, actor, object, 'editor');
   const old = await loadVersion(db, actor, id, version);
   await live.saveVersion(actor, id, object.type, `Before restoring version ${version}`);
   await db.tx(async (tx) => {

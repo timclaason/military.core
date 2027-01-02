@@ -5,7 +5,7 @@ import {
   processProblems,
   slotTemplateProblems,
 } from '@military/domain';
-import { type Actor, requireRole } from './access.ts';
+import { type Actor, requireRole, requireWorkspaceAccess } from './access.ts';
 import { audit } from './audit.ts';
 import type { Db, Queryable } from './db.ts';
 import { conflict, invalid } from './errors.ts';
@@ -53,7 +53,7 @@ async function customProcesses(db: Queryable, workspaceId: string): Promise<Avai
 }
 
 export async function listProcesses(db: Db, actor: Actor, workspaceId: string): Promise<AvailableProcess[]> {
-  await requireRole(db, actor, workspaceId, 'viewer');
+  await requireWorkspaceAccess(db, actor, workspaceId);
   const builtIn = db.vocabulary.processes.map((p) => ({ ...p, workspaceId: null }));
   return [...builtIn, ...(await customProcesses(db, workspaceId))];
 }

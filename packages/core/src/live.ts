@@ -18,7 +18,7 @@ import type { Level } from '@military/domain';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import * as Y from 'yjs';
-import type { Actor } from './access.ts';
+import { type Actor, canSee, itemRole } from './access.ts';
 import { compactContent, loadContent, recordVersion, storeIndex } from './artifacts.ts';
 import { findUserById } from './users.ts';
 import { sessionOpen } from './sessions.ts';
@@ -199,11 +199,8 @@ export class Live {
     try {
       const object = await getObject(this.#db, actor, id);
       if (!isArtifact(object.type)) return undefined;
-      const { rows } = await this.#db.query<{ role: string }>(
-        'select role from memberships where workspace_id = $1 and user_id = $2',
-        [object.workspaceId, actor.id],
-      );
-      return { kind: object.type, canEdit: rows[0]?.role === 'editor' || rows[0]?.role === 'admin' };
+      const role = await itemRole(this.#db, actor, object);
+      return { kind: object.type, canEdit: role === 'editor' || role === 'admin' };
     } catch (error) {
       if (error instanceof ApiError) return undefined;
       throw error;
@@ -456,20 +453,22 @@ export class Live {
   async #announce(ids: string[]): Promise<void> {
     if (this.#connections.size === 0) return;
     await this.recheck(ids);
-    const { rows } = await this.#db.query<{ id: string; workspace_id: string; level: Level; caveats: string[] }>(
-      `select o.id, o.workspace_id, r.level, r.caveats from objects o
+    const { rows } = await this.#db.query<{ id: string; level: Level; caveats: string[] }>(
+      `select o.id, r.level, r.caveats from objects o
        join object_revisions r on r.object_id = o.id and r.revision >= o.revision - 1
        where o.id = any($1::uuid[])`,
       [ids],
     );
-    const members = await this.#db.query<{ workspace_id: string; user_id: string }>(
-      'select workspace_id, user_id from memberships where workspace_id = any($1::uuid[])',
-      [[...new Set(rows.map((r) => r.workspace_id))]],
+    // Who may see each item, clearance aside: through its plan's sharing, or its workspace.
+    const people = [...new Set([...this.#connections].map((c) => c.actor.id))];
+    const { rows: seen } = await this.#db.query<{ id: string; user_id: string }>(
+      `select o.id, u as user_id from objects o cross join unnest($2::uuid[]) as u where o.id = any($1::uuid[]) and ${canSee('o', 'u')}`,
+      [ids, people],
     );
-    const belongs = new Set(members.rows.map((m) => `${m.workspace_id} ${m.user_id}`));
+    const belongs = new Set(seen.map((m) => `${m.id} ${m.user_id}`));
     for (const connection of this.#connections) {
       const sees = ids.every((id) =>
-        rows.some((r) => r.id === id && belongs.has(`${r.workspace_id} ${connection.actor.id}`) && this.#db.vocabulary.canAccess(connection.actor, r)),
+        rows.some((r) => r.id === id && belongs.has(`${r.id} ${connection.actor.id}`) && this.#db.vocabulary.canAccess(connection.actor, r)),
       );
       if (sees) this.#event(connection, { t: 'changed', ids });
     }

@@ -7,7 +7,7 @@ export type Route =
   | { page: 'browse'; item?: string | undefined }
   | { page: 'admin'; section: AdminSection; item?: string | undefined };
 
-export const ADMIN_SECTIONS = ['people', 'workspaces', 'caveats', 'types', 'audit'] as const;
+export const ADMIN_SECTIONS = ['people', 'workspaces', 'groups', 'caveats', 'types', 'audit'] as const;
 export type AdminSection = (typeof ADMIN_SECTIONS)[number];
 
 export interface Location {

@@ -116,3 +116,30 @@ test('anything can be created in a plan, and the plan lists it', async ({ page }
   await page.getByRole('button', { name: 'Take Fuel by phase out of the plan' }).click();
   await expect(page.getByRole('button', { name: 'Fuel by phase', exact: true })).toHaveCount(0);
 });
+
+test('a new plan is private until it is shared', async ({ browser }) => {
+  const planner = await browser.newPage();
+  const logistics = await browser.newPage();
+  await signIn(planner, PLANNER);
+  await planner.getByRole('button', { name: 'New plan' }).click();
+  await planner.getByLabel('Title').fill('OPLAN Quiet Harbour');
+  await planner.getByRole('button', { name: 'Create plan' }).click();
+  await expect(planner.getByRole('group', { name: 'Create in this plan' })).toBeVisible();
+  await expect(planner.getByText('Private: only you')).toBeVisible();
+
+  await signIn(logistics, LOGISTICS);
+  await expect(logistics.getByRole('button', { name: /OPLAN Quiet Harbour/ })).toHaveCount(0);
+
+  await planner.getByText('Private: only you').click();
+  await planner.getByLabel('Find people, groups or workspaces').fill('Logis');
+  await planner.getByRole('listitem').filter({ hasText: 'Logistics officer' }).getByRole('button', { name: 'Share' }).click();
+  await expect(planner.getByText('Shared with 1 other person')).toBeVisible();
+
+  await logistics.reload();
+  await logistics.getByRole('button', { name: /OPLAN Quiet Harbour/ }).click();
+  // A viewer sees the plan's contents but cannot add to them.
+  await expect(logistics.getByRole('heading', { name: 'In this plan' })).toBeVisible();
+  await expect(logistics.getByRole('group', { name: 'Create in this plan' })).toHaveCount(0);
+  await planner.close();
+  await logistics.close();
+});

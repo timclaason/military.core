@@ -32,7 +32,10 @@ import {
   plans,
   processes,
   relationships,
+  itemRole,
+  requireItemRole,
   requireRole,
+  sharing,
   requireSystemAdmin,
   reviews,
   touchSession,
@@ -361,7 +364,7 @@ export const militaryApi: FastifyPluginAsync<MilitaryApiOptions> = async (app, o
       handle(api, routes.saveVersion, async (request) => {
         const actor = actorOf(request);
         const artifact = await artifacts.getArtifact(db, actor, request.params.id);
-        await requireRole(db, actor, artifact.workspaceId, 'editor');
+        await requireItemRole(db, actor, artifact, 'editor');
         await live.saveVersion(actor, artifact.id, artifact.type, request.body.note);
         return ok;
       });
@@ -382,6 +385,33 @@ export const militaryApi: FastifyPluginAsync<MilitaryApiOptions> = async (app, o
       handle(api, routes.setResolved, async (request) => {
         live.changed([await comments.setResolved(db, actorOf(request), request.params.id, request.body.resolved)], actorOf(request).id);
         return ok;
+      });
+      handle(api, routes.sharing, (request) => sharing.getSharing(db, actorOf(request), request.params.id));
+      handle(api, routes.share, async (request) => {
+        await sharing.setGrant(db, actorOf(request), request.params.id, request.body);
+        // Open editors close for anyone who lost access; pages showing the plan reload.
+        await live.recheck();
+        live.changed([request.params.id], actorOf(request).id);
+        return ok;
+      });
+      handle(api, routes.shareCandidates, (request) => sharing.shareCandidates(db, actorOf(request), request.params.id, request.query.q));
+      handle(api, routes.groups, (request) => sharing.listGroups(db, actorOf(request), request.query.orgId));
+      handle(api, routes.createGroup, (request) => sharing.createGroup(db, actorOf(request), request.body));
+      handle(api, routes.setGroupMember, async (request) => {
+        await sharing.setGroupMember(db, actorOf(request), request.params.id, request.body);
+        await live.recheck();
+        return ok;
+      });
+      handle(api, routes.deleteGroup, async (request) => {
+        await sharing.deleteGroup(db, actorOf(request), request.params.id);
+        await live.recheck();
+        return ok;
+      });
+      handle(api, routes.itemRole, async (request) => {
+        const actor = actorOf(request);
+        const role = await itemRole(db, actor, await objects.getObject(db, actor, request.params.id));
+        if (!role) throw new ApiError(404, 'Object not found');
+        return { role };
       });
       handle(api, routes.inbox, (request) => comments.listInbox(db, actorOf(request)));
       handle(api, routes.markRead, async (request) => {

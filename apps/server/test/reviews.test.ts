@@ -31,7 +31,7 @@ interface Review {
   approver: { name: string };
 }
 
-const newPlan = async () => (await call(OWNER, 'POST', '/objects', { workspaceId: ws, type: 'plan', title: 'OPLAN', data: { kind: 'Operation plan' }, marking: U })).body.id as string;
+const newPlan = async () => (await call(OWNER, 'POST', '/objects', { workspaceId: ws, type: 'plan', title: 'OPLAN', data: { kind: 'Operation plan' }, marking: U, sharing: 'workspace' })).body.id as string;
 const name = (plan: string, subject: string, role: string, assigned = true, by = OWNER) =>
   call(by, 'PUT', `/plans/${plan}/people`, { subject, role, assigned });
 const createIn = async (plan: string, slot: string, title: string, extra: object = {}) =>

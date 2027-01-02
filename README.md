@@ -36,6 +36,7 @@ The app opens on the workspace's plans. The sample "OPLAN 27-01 Granite Ford" fo
 - Review and approval of a plan and its items, with named reviewers and approver, approvals of exact versions, and reasons recorded shown on each item and in a "Waiting for you" list in the inbox, approved plan baselines, and notices and comparisons when something changes after approval
 - Comments, recorded decisions, mentions and an inbox
 - Workspaces with viewer, editor and admin roles
+- Plans that hold their documents, spreadsheets, maps and other items, private to their creator until shared with people, groups or whole workspaces
 - Classification levels and caveats, enforced on the server for reads, search, relationships, impact, history, live editing and exports
 - Revision history with restore, and edit conflicts that never overwrite someone else's work
 - A tamper-evident audit log

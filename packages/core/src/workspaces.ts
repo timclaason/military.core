@@ -1,5 +1,5 @@
 import { type FieldDef, type ObjectType, type WorkspaceKind, schemaEvolutionProblems } from '@military/domain';
-import { type Actor, type Role, requireRole, requireSystemAdmin } from './access.ts';
+import { type Actor, type Role, plansSharedWith, requireManaged, requireRole, requireSystemAdmin, requireWorkspaceAccess } from './access.ts';
 import { audit } from './audit.ts';
 import { toActor } from './users.ts';
 import type { Db, Queryable } from './db.ts';
@@ -11,13 +11,19 @@ export async function listUsers(db: Db, actor: Actor) {
   return rows.map(toActor);
 }
 
+/**
+ * The workspaces the actor works in: those they are a member of, and those holding a plan shared with them, where
+ * their role is null and they see only what is shared.
+ */
 export async function listWorkspaces(db: Db, actor: Actor) {
-  const { rows } = await db.query<{ id: string; parentId: string | null; name: string; kind: WorkspaceKind; role: Role; allowSelfApproval: boolean }>(
+  const { rows } = await db.query<{ id: string; parentId: string | null; name: string; kind: WorkspaceKind; role: Role | null; allowSelfApproval: boolean }>(
     `select w.id, p.workspace_id as "parentId", w.name, w.kind, m.role, w.allow_self_approval as "allowSelfApproval"
      from workspaces w
-     join memberships m on m.workspace_id = w.id and m.user_id = $1
+     left join memberships m on m.workspace_id = w.id and m.user_id = $1
      -- A parent the caller does not belong to is not disclosed.
      left join memberships p on p.workspace_id = w.parent_id and p.user_id = $1
+     where m.role is not null
+        or exists (select 1 from objects o where o.workspace_id = w.id and o.type_key = 'plan' and o.deleted_at is null and plan_role(o.id, $1) > 0)
      order by w.name`,
     [actor.id],
   );
@@ -123,6 +129,8 @@ export async function setMember(db: Db, actor: Actor, workspaceId: string, subje
     } else {
       await tx.query('delete from memberships where workspace_id = $1 and user_id = $2', [workspaceId, userId]);
     }
+    // Plans shared with the workspace may be managed only through it.
+    await requireManaged(tx, await plansSharedWith(tx, { workspace: workspaceId }));
     const admins = await tx.query("select 1 from memberships where workspace_id = $1 and role = 'admin'", [workspaceId]);
     if (admins.rows.length === 0) throw invalid('A workspace needs at least one admin');
     await audit(tx, {
@@ -139,7 +147,7 @@ export async function setMember(db: Db, actor: Actor, workspaceId: string, subje
 const CUSTOM_COLUMNS = 'key, label, fields, version, false as "builtIn"';
 
 export async function listTypes(db: Db, actor: Actor, workspaceId: string): Promise<ObjectType[]> {
-  await requireRole(db, actor, workspaceId, 'viewer');
+  await requireWorkspaceAccess(db, actor, workspaceId);
   return listTypesIn(db, workspaceId);
 }
 

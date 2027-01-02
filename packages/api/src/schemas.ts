@@ -111,6 +111,8 @@ export const queries = {
   }),
   plans: z.object({ workspaceId: id }),
   reviews: z.object({ objectId: id.optional() }),
+  candidates: z.object({ q: z.string().trim().max(200).default('') }),
+  groups: z.object({ orgId: id }),
   export: z.object({ format: z.enum(EXPORT_FORMATS) }),
 };
 
@@ -138,6 +140,8 @@ export const bodies = {
     data: data.default({}),
     marking,
     process: key.optional(),
+    /** For plans: only their creator (the default), or every member of the workspace at their own role. */
+    sharing: z.enum(['private', 'workspace']).optional(),
   }),
   updateObject: z.object({
     expectedRevision: z.number().int(),
@@ -188,6 +192,12 @@ export const bodies = {
     mentions: z.array(id).max(50).default([]),
   }),
   resolved: z.object({ resolved: z.boolean() }),
+  /** One of user (a person's ID), group or workspace. A null role stops sharing with them. */
+  share: z
+    .object({ user: name.optional(), group: id.optional(), workspace: id.optional(), role: z.enum(WORKSPACE_ROLES).nullable() })
+    .refine((s) => [s.user, s.group, s.workspace].filter((x) => x !== undefined).length === 1, 'Give one of user, group or workspace'),
+  group: z.object({ orgId: id, name }),
+  groupMember: z.object({ subject: name, member: z.boolean() }),
   read: z.object({ ids: z.array(id).max(100) }),
 };
 

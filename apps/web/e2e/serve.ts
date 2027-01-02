@@ -13,7 +13,7 @@ const directory = join(tmpdir(), `military-e2e-${port}`);
 rmSync(directory, { recursive: true, force: true });
 mkdirSync(directory, { recursive: true });
 
-const env: NodeJS.ProcessEnv = { ...process.env, AUTH_MODE: 'dev', DATA_DIR: join(directory, 'pg'), PORT: port };
+const env: NodeJS.ProcessEnv = { ...process.env, AUTH_MODE: 'dev', DATA_DIR: join(directory, 'pg'), PORT: port, RATE_LIMIT_PER_MINUTE: '100000' };
 delete env.DATABASE_URL;
 if (terms === 'civil') {
   const civil: VocabularyDef = {

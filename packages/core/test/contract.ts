@@ -17,6 +17,7 @@ import type * as plans from '../src/plans.ts';
 import type * as processes from '../src/processes.ts';
 import type * as relationships from '../src/relationships.ts';
 import type * as reviews from '../src/reviews.ts';
+import type * as sharing from '../src/sharing.ts';
 import type * as workspaces from '../src/workspaces.ts';
 
 type Returns<F extends (...args: never[]) => unknown> = Wire<Awaited<ReturnType<F>>>;
@@ -91,4 +92,8 @@ export type Checked = [
   Exact<Api.VersionText, Returns<typeof artifacts.versionText>>,
   Exact<Api.Comment[], Returns<typeof comments.listComments>>,
   Exact<Api.Notification[], Returns<typeof comments.listInbox>>,
+  Exact<Api.PlanSharing, Returns<typeof sharing.getSharing>>,
+  Exact<Api.ShareCandidates, Returns<typeof sharing.shareCandidates>>,
+  Exact<Api.Group[], Returns<typeof sharing.listGroups>>,
+  Exact<Api.Group, Returns<typeof sharing.createGroup>>,
 ];

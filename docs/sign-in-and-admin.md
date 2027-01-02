@@ -74,7 +74,8 @@ Many deployments must show a notice and have users accept it before signing in, 
 | --- | --- | --- |
 | System administrator | Create top-level workspaces, name a workspace's admins (new), disable and enable people, end sessions, read the whole audit log and check it | Another system administrator, or the bootstrap setting |
 | Security officer (proposed; see the questions) | Grant clearance and caveats, up to their own; manage the list of caveats | A system administrator |
-| Workspace admin | Add and remove members, set roles, create workspaces below theirs, workspace settings, custom types and planning processes; read that workspace's audit log | A system administrator, or another admin of the workspace |
+| Workspace admin | Add and remove members, set roles, create workspaces below theirs, workspace settings, custom types and planning processes; read that workspace's audit log. Admins of a top-level workspace also manage its groups, as system administrators can. A group gives no access until a plan is shared with it | A system administrator, or another admin of the workspace |
+| Plan manager | Share the plan with people, groups and workspaces, and change their roles on it | The plan's creator, or another manager of the plan |
 
 - **No one grants access they lack.** A clearance or caveat can be granted only by someone who holds it. This stops someone with administrator rights but low access from raising someone else's, or their own.
 - **No one changes their own access.** Nobody grants themselves clearance, or removes their own administrator role (this is already enforced).

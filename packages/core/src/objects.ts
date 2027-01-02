@@ -5,7 +5,7 @@ import {
   type ObjectData,
   validateData,
 } from '@military/domain';
-import { type Actor, requireMarkingAccess, requireRole, visible } from './access.ts';
+import { type Actor, requireItemRole, requireMarkingAccess, requireRole, visible } from './access.ts';
 import { audit } from './audit.ts';
 import type { Db, Queryable } from './db.ts';
 import { conflict, invalid, notFound } from './errors.ts';
@@ -23,14 +23,17 @@ interface ObjectRow {
   revision: number;
   created_at: Date;
   updated_at: Date;
+  plan_id: string | null;
 }
 
 export const OBJECT_COLUMNS =
-  'o.id, o.workspace_id, o.type_key, o.title, o.data, o.level, o.caveats, o.revision, o.created_at, o.updated_at';
+  'o.id, o.workspace_id, o.type_key, o.title, o.data, o.level, o.caveats, o.revision, o.created_at, o.updated_at, o.plan_id';
 
 export const toObject = (r: ObjectRow) => ({
   id: r.id,
   workspaceId: r.workspace_id,
+  /** The plan the item belongs to, which decides who may see it; a plan's is its own ID. Null for items in no plan. */
+  planId: r.plan_id,
   type: r.type_key,
   title: r.title,
   data: r.data,
@@ -102,6 +105,10 @@ interface NewObject {
   marking: Marking;
   /** The planning process a plan follows; the default when omitted. Only for plans. */
   process?: string | undefined;
+  /** Who a new plan is shared with: only its creator (the default), or its workspace's members. Only for plans. */
+  sharing?: 'private' | 'workspace' | undefined;
+  /** The plan the item belongs to. Not for plans. */
+  planId?: string | undefined;
 }
 
 export const createObject = (db: Db, actor: Actor, input: NewObject): Promise<PlanObject> =>
@@ -109,20 +116,39 @@ export const createObject = (db: Db, actor: Actor, input: NewObject): Promise<Pl
 
 /** `content` applies to documents and spreadsheets, which start blank without it. */
 export async function createObjectIn(tx: Queryable, actor: Actor, input: NewObject, content?: Uint8Array): Promise<PlanObject> {
-  await requireRole(tx, actor, input.workspaceId, 'editor');
+  const isPlan = input.type === 'plan';
+  if (!isPlan && (input.process !== undefined || input.sharing !== undefined)) throw invalid('Only plans follow a process and choose their sharing');
+  if (isPlan && input.planId) throw invalid('A plan cannot belong to another plan');
+  if (input.planId) {
+    // Whoever may edit a plan may add items to it, whether or not they are a member of its workspace.
+    const plan = await getObject(tx, actor, input.planId);
+    if (plan.type !== 'plan') throw invalid('Items can belong only to a plan');
+    if (plan.workspaceId !== input.workspaceId) throw invalid("An item belongs to its plan's workspace");
+    await requireItemRole(tx, actor, plan, 'editor');
+  } else {
+    await requireRole(tx, actor, input.workspaceId, 'editor');
+  }
   requireMarkingAccess(tx, actor, input.marking);
-  if (input.process !== undefined && input.type !== 'plan') throw invalid('Only plans follow a planning process');
   const data = await validated(tx, input.workspaceId, input.type, input.data);
   const { rows } = await tx.query<ObjectRow>(
-    `insert into objects as o (workspace_id, type_key, title, data, level, caveats, created_by)
-     values ($1, $2, $3, $4::jsonb, $5, $6, $7) returning ${OBJECT_COLUMNS}`,
-    [input.workspaceId, input.type, input.title, JSON.stringify(data), input.marking.level, input.marking.caveats, actor.id],
+    `insert into objects as o (workspace_id, type_key, title, data, level, caveats, created_by, plan_id)
+     values ($1, $2, $3, $4::jsonb, $5, $6, $7, $8) returning ${OBJECT_COLUMNS}`,
+    [input.workspaceId, input.type, input.title, JSON.stringify(data), input.marking.level, input.marking.caveats, actor.id, input.planId ?? null],
   );
+  if (isPlan) {
+    // A plan belongs to itself, so the same rule decides who sees it and its items.
+    const { rows: own } = await tx.query<ObjectRow>(`update objects o set plan_id = id where id = $1 returning ${OBJECT_COLUMNS}`, [rows[0]!.id]);
+    rows[0] = own[0]!;
+  }
   const object = toObject(rows[0]!);
   await recordRevision(tx, actor, object);
-  if (object.type === 'plan') {
+  if (isPlan) {
     await attachProcess(tx, object.workspaceId, object.id, input.process);
     await tx.query(`insert into plan_roles (plan_id, user_id, role, created_by) values ($1, $2, 'owner', $2)`, [object.id, actor.id]);
+    await tx.query(`insert into plan_grants (plan_id, user_id, role, created_by) values ($1, $2, 'admin', $2)`, [object.id, actor.id]);
+    if (input.sharing === 'workspace') {
+      await tx.query(`insert into plan_grants (plan_id, workspace_id, role, created_by) values ($1, $2, 'admin', $3)`, [object.id, object.workspaceId, actor.id]);
+    }
   }
   if (isArtifact(object.type)) {
     const start = content ?? initialContent(object.type)!;
@@ -141,7 +167,7 @@ export async function createObjectIn(tx: Queryable, actor: Actor, input: NewObje
 
 export async function lockForEdit(tx: Queryable, actor: Actor, id: string, expectedRevision?: number): Promise<PlanObject> {
   const current = await getObject(tx, actor, id, true);
-  await requireRole(tx, actor, current.workspaceId, 'editor');
+  await requireItemRole(tx, actor, current, 'editor');
   if (expectedRevision !== undefined && current.revision !== expectedRevision) {
     throw conflict('Someone else changed this since you loaded it', { current });
   }
@@ -193,7 +219,7 @@ export async function updateObject(
     requireMarkingAccess(tx, actor, marking);
     const downgrade = tx.vocabulary.isDowngrade(current.marking, marking);
     if (downgrade) {
-      await requireRole(tx, actor, current.workspaceId, 'admin');
+      await requireItemRole(tx, actor, current, 'admin');
       if (!input.note) throw invalid('Lowering a marking needs a note giving the reason');
     }
     const data = input.data ? await validated(tx, current.workspaceId, current.type, input.data) : current.data;

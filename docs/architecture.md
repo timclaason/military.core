@@ -32,7 +32,7 @@ One TypeScript application in layers, each usable without the ones below it:
 | `@military/fastify` | api, core | The REST API, live editing socket and sign-in, as a Fastify plugin |
 | `apps/server` | fastify | The server you run: the plugin, security headers, the web app, settings from the environment |
 | `@military/react` | client, api, content, domain | The five editors, their hooks and styles |
-| `apps/web` | react, client | The browser app: plans, items, review, administration |
+| `apps/web` | react, client | The browser app: plans, items, sharing, review, administration |
 
 `test/boundaries.test.ts` keeps it that way: a package may import only what its `package.json` declares, and depend only on the layers above it. Core may not use Fastify, `ws` or the sign-in libraries. PostgreSQL is the only required service, so the application can run in an isolated network.
 
@@ -88,7 +88,7 @@ Workspace admins can add custom types as data. Fields can be added or retired bu
 
 ### Access is decided on the server, per request
 
-To see an object, a user must belong to its workspace, hold at least its classification level, and hold every caveat on it.
+To see an object, a user must have access to its plan, or belong to its workspace if it is in no plan, and must hold at least its classification level and every caveat on it. [Plans are shared](#plans-are-shared) explains plan access.
 
 - Membership is not inherited from a parent workspace, and system administrators have no bypass.
 - Items a user cannot see are reported as not found, so their existence is not disclosed.
@@ -99,11 +99,26 @@ To see an object, a user must belong to its workspace, hold at least its classif
 - **Browser sign-in uses the server as the OpenID Connect client.** The browser holds only a session cookie its scripts cannot read (`HttpOnly`, `Secure`, `SameSite=Lax`, `__Host-`), and the database holds only the hash of the session ID. Changes made with the cookie must also carry the app's origin and a custom header. Live connections remember their session, and close when it ends or the person is disabled. Design: [sign-in-and-admin.md](sign-in-and-admin.md).
 - Every response carries a strict content security policy: scripts only from the app itself, and no framing.
 
-Every query that returns objects or anything derived from them must use `visible()` in `packages/core/src/access.ts`.
+Every query that returns objects or anything derived from them must use `visible()` in `packages/core/src/access.ts`. Changes check the person's role on the item with `requireItemRole`.
 
 Caveats are treated as opaque labels. Rules such as `REL TO` country lists are not interpreted. People can be granted only caveats in the list a security officer keeps.
 
 No one grants access they lack, and no one changes their own: clearance is set by security officers, never above their own level or with a caveat they do not hold, and system roles by system administrators. Every change records a reason in the audit log.
+
+### Plans are shared
+
+Each item belongs to at most one plan, its *home* (`objects.plan_id`). A plan's home is itself. Other plans can hold the item too, but they do not decide who sees it. Items with no home plan, such as units kept for the whole workspace, are seen by the workspace's members.
+
+A plan is shared with people, groups or workspaces, each with a role: *can view*, *can edit* or *can manage*. These use the workspace roles viewer, editor and admin, so the rest of the code has one set of roles.
+
+- **New plans are private.** Only the creator can see one until they share it, unless they choose "everyone in the workspace" when creating it. Plans made before sharing existed were shared with their workspace, so nothing changed for them.
+- **A person's role is the highest role any grant gives them.** The database works it out in `plan_role()`. Sharing with a workspace gives each member the lower of the grant's role and their role in the workspace, so a workspace viewer stays a viewer on a plan the workspace can edit.
+- **Groups belong to an organisation**, a top-level workspace. Its admins create them and choose who is in them. A plan can be shared only with people, groups and workspaces in its own organisation.
+- **Guests.** Someone given a plan without being a member of its workspace sees that workspace in their list with no role. There they see only the plans shared with them.
+- **Sharing does not change markings.** Everyone still sees only what their clearance and caveats allow. System administrators and workspace admins get no access through their role.
+- **A plan always keeps someone who can manage it.** Removing a grant, changing a role, or removing someone from a group or workspace is refused if it would leave no one who can manage a plan.
+- **Plan roles cover what people do with plans.** Reviewers and approvers must be able to see the plan. Comment notifications, mentions and live editing follow the same rules.
+- Every sharing change is recorded in the audit log as `plan.sharing_changed`.
 
 ### History is kept
 
@@ -180,7 +195,7 @@ The plan type and its process together settle whether there is a plan type and w
 The plan's owners submit the plan, or an item in it, to the plan's one approver. Reviewers record concurrence, and the approver approves or sends it back with a reason. Design: [review-and-approval.md](review-and-approval.md).
 
 - **A submission records the item's revision**, and for live content it saves a version, so the approval names exactly what was approved. Nothing is locked: later changes are reported as "changed since submitted" or "since approval", by comparing revisions and content snapshots.
-- **Authority comes from the plan, not the workspace role.** The approver can be a workspace viewer, and must be cleared for the item when it is submitted. By default no one approves their own submission; a workspace admin can allow it.
+- **Authority comes from the plan, not the workspace role.** The approver can be someone who can only view the plan, and must be cleared for the item when it is submitted. By default no one approves their own submission; a workspace admin can allow it.
 - **Decisions are recorded twice:** in the audit log, and as a decision comment in the item's thread under the item's marking. Reviews carry the item's marking at submission and are hidden from readers who cannot see the item.
 - **A plan's status is worked out from its own reviews when it is read**, not stored: in review while one is open, otherwise approved while an approval stands, otherwise the latest send-back or withdrawal, otherwise draft.
 - **Review notices share the inbox with comment notices.** A notice is about either a comment or a review, never both, and is shown only while the reader can see the item.

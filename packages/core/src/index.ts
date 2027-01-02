@@ -7,7 +7,21 @@
  */
 export { type ConnectOptions, type Db, type Queryable, connect, migrate } from './db.ts';
 export { type UndefinedTerm, requireDefinedTerms, undefinedTerms } from './terms.ts';
-export { type Actor, type Role, requireMarkingAccess, requireRole, requireSystemAdmin, visible } from './access.ts';
+export {
+  type Actor,
+  type Role,
+  canSee,
+  itemRole,
+  planRole,
+  plansSharedWith,
+  requireManaged,
+  requireItemRole,
+  requireMarkingAccess,
+  requireRole,
+  requireSystemAdmin,
+  requireWorkspaceAccess,
+  visible,
+} from './access.ts';
 export { ApiError, conflict, forbidden, invalid, notFound } from './errors.ts';
 export { type AuditEntry, audit, listAudit, verifyAudit } from './audit.ts';
 export { type LiveSocket, type Logger, Live, frame } from './live.ts';
@@ -38,4 +52,5 @@ export * as plans from './plans.ts';
 export * as processes from './processes.ts';
 export * as relationships from './relationships.ts';
 export * as reviews from './reviews.ts';
+export * as sharing from './sharing.ts';
 export * as workspaces from './workspaces.ts';
